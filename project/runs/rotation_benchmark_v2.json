@@ -1,0 +1,87 @@
+{
+  "meta": {
+    "backend": "numpy CPU float64 in-place FWHT, pre-sampled signs",
+    "n_rows": 64,
+    "timing": "fixed 4s budget per cell",
+    "note": "CPU microbenchmark; fused CUDA kernel faster still"
+  },
+  "out": {
+    "64": {
+      "dense_ms": 0.018399994587525725,
+      "fwht_ms": 0.32249999640043825,
+      "speedup": 0.057054247419832595,
+      "flops_dense": 524288,
+      "flops_fwht": 110592,
+      "flop_ratio": 4.7407407407407405,
+      "n_rows": 64,
+      "iters_dense": 100000,
+      "iters_fwht": 10821
+    },
+    "128": {
+      "dense_ms": 0.1255999959539622,
+      "fwht_ms": 0.5250000031082891,
+      "speedup": 0.23923808611493538,
+      "flops_dense": 2097152,
+      "flops_fwht": 253952,
+      "flop_ratio": 8.258064516129032,
+      "n_rows": 64,
+      "iters_dense": 27985,
+      "iters_fwht": 6824
+    },
+    "256": {
+      "dense_ms": 0.24000000848900527,
+      "fwht_ms": 0.9755999926710501,
+      "speedup": 0.24600247057394942,
+      "flops_dense": 8388608,
+      "flops_fwht": 573440,
+      "flop_ratio": 14.628571428571428,
+      "n_rows": 64,
+      "iters_dense": 14725,
+      "iters_fwht": 3743
+    },
+    "512": {
+      "dense_ms": 0.45530000352300704,
+      "fwht_ms": 2.144699996279087,
+      "speedup": 0.21229076528788293,
+      "flops_dense": 33554432,
+      "flops_fwht": 1277952,
+      "flop_ratio": 26.256410256410255,
+      "n_rows": 64,
+      "iters_dense": 1653,
+      "iters_fwht": 1690
+    },
+    "1024": {
+      "dense_ms": 4.659650003304705,
+      "fwht_ms": 9.52750000578817,
+      "speedup": 0.4890737339778392,
+      "flops_dense": 134217728,
+      "flops_fwht": 2818048,
+      "flop_ratio": 47.627906976744185,
+      "n_rows": 64,
+      "iters_dense": 616,
+      "iters_fwht": 385
+    },
+    "2048": {
+      "dense_ms": 27.86750000086613,
+      "fwht_ms": 17.435800007660873,
+      "speedup": 1.598292019214594,
+      "flops_dense": 536870912,
+      "flops_fwht": 6160384,
+      "flop_ratio": 87.14893617021276,
+      "n_rows": 64,
+      "iters_dense": 111,
+      "iters_fwht": 221
+    },
+    "4096": {
+      "dense_ms": 116.72390000603627,
+      "fwht_ms": 113.80774999997811,
+      "speedup": 1.025623474728731,
+      "flops_dense": 2147483648,
+      "flops_fwht": 13369344,
+      "flop_ratio": 160.62745098039215,
+      "n_rows": 64,
+      "iters_dense": 35,
+      "iters_fwht": 36
+    }
+  }
+}

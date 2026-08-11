@@ -1,0 +1,8 @@
+loaded base=(10000, 100) query=(500, 100)
+    dense b=2: recall@10=0.6857±0.0064  mse/coord=1.157e-03  bits/origcoord=2.00
+ hadamard b=2: recall@10=0.7145±0.0043  mse/coord=9.427e-04  bits/origcoord=2.56
+    dense b=3: recall@10=0.7969±0.0037  mse/coord=3.384e-04  bits/origcoord=3.00
+ hadamard b=3: recall@10=0.8130±0.0037  mse/coord=2.707e-04  bits/origcoord=3.84
+    dense b=4: recall@10=0.8783±0.0028  mse/coord=9.342e-05  bits/origcoord=4.00
+ hadamard b=4: recall@10=0.8868±0.0025  mse/coord=7.457e-05  bits/origcoord=5.12
+wrote runs/ann_glove.json

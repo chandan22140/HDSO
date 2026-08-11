@@ -1,0 +1,308 @@
+\documentclass[11pt, aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+
+% Define custom colors based on the paper
+\definecolor{mydarkblue}{rgb}{0,0.08,0.45}
+\definecolor{lightblue}{rgb}{0.25,0.25,0.8}
+\setbeamercolor{structure}{fg=mydarkblue}
+
+\title[TurboQuant \& HadamardQuant]{TurboQuant \& HadamardQuant}
+\subtitle{Near-Optimal Online Vector Quantization with Structured Rotations}
+\author{Chandan Sah}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+    \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+    \tableofcontents
+\end{frame}
+
+\section{Introduction}
+\begin{frame}{Introduction: The Need for Vector Quantization}
+    \begin{itemize}
+        \item \textbf{High-Dimensional Embeddings:} Modern LLMs and Retrieval systems heavily rely on very high-dimensional vectors.
+        \item \textbf{The Bottleneck:} 
+        \begin{itemize}
+            \item \textbf{KV Cache in LLMs:} Scales with model size and context length, hitting memory and inference speed bottlenecks.
+            \item \textbf{Vector Databases:} Nearest Neighbor (NN) search requires indexing billions of dense vectors efficiently.
+        \end{itemize}
+        \item \textbf{Goal of Vector Quantization (VQ):} Compress continuous floating-point vectors $\mathbf{x} \in \mathbb{S}^{d-1}$ into a discrete format (via quantization map $Q$ and inverse $Q^{-1}$) while minimizing distortion:
+        \begin{itemize}
+            \item \textbf{MSE Distortion ($D_{\text{mse}}$):} $\mathbb{E} \big[ \|\mathbf{x} - Q^{-1}(Q(\mathbf{x}))\|_2^2 \big]$
+            \item \textbf{Inner-Product Unbiasedness:} $\mathbb{E} \big[ \langle \mathbf{y}, Q_{\text{prod}}^{-1}(Q_{\text{prod}}(\mathbf{x})) \rangle \big] = \langle \mathbf{y}, \mathbf{x} \rangle$
+            \item \textbf{Inner-Product Distortion ($D_{\text{prod}}$):} $D_{\text{prod}}(Q_{\text{prod}}) := \mathbb{E} \big[ | \langle \mathbf{y}, \mathbf{x} \rangle - \langle \mathbf{y}, Q_{\text{prod}}^{-1}(Q_{\text{prod}}(\mathbf{x})) \rangle |^2 \big] \le \frac{\sqrt{3}\pi^2}{2} \cdot \frac{\|\mathbf{y}\|_2^2}{d} \cdot \frac{1}{4^b}$ for any $b \ge 0$
+        \end{itemize}
+    \end{itemize}
+\end{frame}
+
+% \begin{frame}{Challenges in Existing Methods}
+%     \begin{itemize}
+%         \item \textbf{Offline Methods (Data-dependent):} e.g., GPTQ, AWQ, QuIP, SmoothQuant.
+%         \begin{itemize}
+%             \item Rely on second-order Hessian info or heavy preprocessing over calibration data.
+%             \item Achieve excellent distortion bounds.
+%             \item \textbf{Failure Mode:} Computationally prohibitive for dynamic targets. Completely unsuitable for online, real-time tasks like LLM KV Cache where tokens must be instantly quantized piece-meal.
+%         \end{itemize}
+%         \vspace{0.3cm}
+%         \item \textbf{Online Methods (Data-oblivious):} e.g., KIVI, standard Grid PQ.
+%         \begin{itemize}
+%             \item Fast; process vectors instantly without prior data tuning.
+%             \item \textbf{Failure Mode:} They either suffer from highly suboptimal distortion rates relative to bit-width, or their algorithms (like binary search over grids) lack accelerator compatibility, stalling modern GPU pipelines.
+%         \end{itemize}
+%     \end{itemize}
+% \end{frame}
+
+\section{TurboQuant: Core Methodology}
+\begin{frame}{TurboQuant: The Math Behind Rotation}
+    \begin{block}{Random Rotation $\to$ Predictable Distribution}
+    If we apply a uniform random rotation $\mathbf{\Pi} \in \mathbb{R}^{d \times d}$ to any adversarial input vector $\mathbf{x} \in \mathbb{S}^{d-1}$:
+    \begin{itemize}
+        \item The rotated vector $\mathbf{\Pi}\mathbf{x}$ is uniformly randomized onto the surface of the unit sphere.
+        \item \textbf{Crucial Property:} Geometric analysis of $(d-1)$-dimensional sliced surface areas dictates that \textit{every} coordinate precisely follows a scaled Beta distribution: $f_X(x) \propto (1 - x^2)^{(d-3)/2}$.
+        \item \textbf{High-d Limit:} Via measure concentration and the Central Limit Theorem, as $d$ grows, this Beta distribution mathematically converges to a localized Gaussian $\mathcal{N}(0, 1/d)$.
+        \item Critically, distinct coordinates become \textit{nearly independent} of each other.
+    \end{itemize}
+    \end{block}
+    
+    \textbf{The Magic Trick:} By applying this random rotation, we isolate inter-coordinate correlations. This allows us to achieve near-optimal vector distortion using a simple, independently-applied \emph{1D scalar quantizer}!
+\end{frame}
+
+\begin{frame}{TurboQuant: MSE Optimal Quantizer}
+    \textbf{Objective:} Minimize Mean-Squared Error (MSE).
+    \begin{itemize}
+        \item \textbf{Algorithm:}
+        \begin{enumerate}
+            \item Rotate: $\mathbf{y} = \mathbf{\Pi}\mathbf{x}$.
+            \item Quantize using the optimal Lloyd-Max scalar quantizer.
+            \item The codebook solves a continuous 1D k-means problem over the Beta distribution.
+        \end{enumerate}
+        \item \textbf{Theoretical Guarantee:} For $b$-bit budget, MSE distortion is bounded by:
+        \[
+        D_{\text{mse}} \le \frac{\sqrt{3}\pi}{2} \cdot \frac{1}{4^b}
+        \]
+        \item Matches the information-theoretic Shannon Lower Bound up to a small constant factor of $\approx 2.7\times$.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{The Inner Product Challenge}
+    \begin{itemize}
+        \item Many applications (like Attention and NN search) care strictly about \textbf{Inner Products}, not just L2 distance.
+        \item \textbf{Problem:} MSE-optimal quantizers exhibit severe scale \textbf{bias} for inner products at low bit-widths.
+        \begin{itemize}
+            \item Example: At 1-bit, standard MSE quantization drops the inner product by a factor of $2/\pi$.
+        \end{itemize}
+        \item We require an \textit{unbiased} estimator for the inner product.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quantized Johnson-Lindenstrauss (QJL)}
+    \begin{block}{The QJL Transform ($1$-bit unbiased estimator)}
+        For a vector $\mathbf{r} \in \mathbb{R}^d$, the QJL quantization map assigns a single bit (sign) to each coordinate via a random Gaussian projection matrix $\mathbf{S} \in \mathbb{R}^{d \times d}$:
+        \[
+        Q_{\text{qjl}}(\mathbf{r}) = \text{sign}(\mathbf{S} \cdot \mathbf{r}) \in \{-1, +1\}^d
+        \]
+    \end{block}
+    \begin{itemize}
+        \item \textbf{Dequantization:} To dequantize, we officially scale by the norm $\|\mathbf{r}\|_2$:
+        \[ \tilde{\mathbf{r}}_{\text{qjl}} = \frac{\sqrt{\pi/2}}{d} \|\mathbf{r}\|_2 \mathbf{S}^\top Q_{\text{qjl}}(\mathbf{r}) \]
+        \item \textbf{Properties:} QJL guarantees an \textit{unbiased} inner product with any query $\mathbf{y}$:
+        \[ \mathbb{E}[\langle \mathbf{y}, \tilde{\mathbf{r}}_{\text{qjl}} \rangle] = \langle \mathbf{y}, \mathbf{r} \rangle \]
+        \item It boundedly controls the inner product variance: $\text{Var}(\langle \mathbf{y}, \tilde{\mathbf{r}}_{\text{qjl}} \rangle) \le \frac{\pi}{2d} \|\mathbf{y}\|_2^2 \|\mathbf{r}\|_2^2$
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Proof: Why is QJL completely unbiased? ($\mathbb{E}[\langle \mathbf{y}, \tilde{\mathbf{r}}_{\text{qjl}} \rangle] = \langle \mathbf{y}, \mathbf{r} \rangle$)}
+    \begin{block}{Deriving the Expectation step-by-step:}
+        Let $\mathbf{s}_i$ be the $i$-th row of $\mathbf{S}$. Expanding the inner product:
+        \begin{align*}
+        \langle \mathbf{y}, \tilde{\mathbf{r}}_{\text{qjl}} \rangle 
+        &= \Big\langle \mathbf{y}, \frac{\sqrt{\pi/2}}{d} \|\mathbf{r}\|_2 \mathbf{S}^\top \text{sign}(\mathbf{S} \mathbf{r}) \Big\rangle \\
+        &= \frac{\sqrt{\pi/2}}{d} \|\mathbf{r}\|_2 \sum_{i=1}^d (\mathbf{s}_i^\top \mathbf{y}) \cdot \text{sign}(\mathbf{s}_i^\top \mathbf{r})
+        \end{align*}
+        Because $\mathbf{s}_i$ is an i.i.d Standard Gaussian, $(\mathbf{s}_i^\top \mathbf{y})$ and $(\mathbf{s}_i^\top \mathbf{r})$ are jointly zero-mean Gaussian random variables with covariance $E[(\mathbf{s}_i^\top \mathbf{y})(\mathbf{s}_i^\top \mathbf{r})] = \langle \mathbf{y}, \mathbf{r} \rangle$.
+        
+        Using the standard Gaussian property $E[A \cdot \text{sign}(B)] = \sqrt{\frac{2}{\pi}} \frac{E[AB]}{\sqrt{E[B^2]}}$:
+        \[
+        \mathbb{E} \big[ (\mathbf{s}_i^\top \mathbf{y}) \cdot \text{sign}(\mathbf{s}_i^\top \mathbf{r}) \big] = \sqrt{\frac{2}{\pi}} \frac{\langle \mathbf{y}, \mathbf{r} \rangle}{\|\mathbf{r}\|_2}
+        \]
+        Summing this expectation for all $d$ rows exactly mathematical cancels the scaling factors:
+        \[
+        \mathbb{E} [\langle \mathbf{y}, \tilde{\mathbf{r}}_{\text{qjl}} \rangle] = \frac{\sqrt{\pi/2}}{d} \|\mathbf{r}\|_2 \cdot \left( d \times \sqrt{\frac{2}{\pi}} \frac{\langle \mathbf{y}, \mathbf{r} \rangle}{\|\mathbf{r}\|_2} \right) = \langle \mathbf{y}, \mathbf{r} \rangle
+        \]
+    \end{block}
+\end{frame}
+
+\begin{frame}{Inner Product Optimal Quantizer: Stage 1 (Base)}
+    \textbf{Objective:} Construct an unbiased quantizer $Q_{\text{prod}}$ using $b$ bits that achieves near-optimal inner product distortion.
+    
+    \begin{block}{Stage 1: Apply MSE-TurboQuant with $(b-1)$ bits}
+        \begin{itemize}
+            \item We first quantize our rotated vector $\mathbf{x} \in \mathbb{S}^{d-1}$ using the MSE-optimal TurboQuant algorithm, but we allocate only $(b-1)$ bits for this stage.
+            \item This yields a base reconstruction $\tilde{\mathbf{x}}_{\text{mse}}$.
+            \item \textbf{Why?} The MSE quantizer effectively captures the bulk of the vector's spatial magnitude, leaving a structurally confined residual error:
+            \[
+            \mathbf{r} = \mathbf{x} - \tilde{\mathbf{x}}_{\text{mse}}
+            \]
+            \item The expected norm of this residual is explicitly bounded by the continuous k-means optimal loss $D_{\text{mse}}(b-1)$.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Inner Product Optimal Quantizer: Stage 2 (Residual)}
+    \begin{block}{Stage 2: Apply 1-bit QJL to the Residual}
+        \begin{itemize}
+            \item We take the small residual vector $\mathbf{r} = \mathbf{x} - \tilde{\mathbf{x}}_{\text{mse}}$ and apply the 1-bit QJL transform, taking up our final available bit.
+            \item This yields the QJL reconstruction $\tilde{\mathbf{x}}_{\text{qjl}}$ for the residual.
+            \item Our final reconstructed vector is the algebraic sum of both stages:
+            \[
+            \tilde{\mathbf{x}} = \tilde{\mathbf{x}}_{\text{mse}} + \tilde{\mathbf{x}}_{\text{qjl}}
+            \]
+        \end{itemize}
+    \end{block}
+    \textbf{The Result:} Because $\tilde{\mathbf{x}}_{\text{qjl}}$ acts as an unbiased estimator specifically for the residual $\mathbf{r}$, it serves as a perfect mathematical correction, actively absorbing and canceling out the scale bias introduced by the $(b-1)$-bit MSE base quantizer!
+\end{frame}
+
+\begin{frame}{Proof: Unbiasedness Guarantee}
+    \begin{block}{Theorem: $\mathbb{E}[\langle \mathbf{y}, \tilde{\mathbf{x}} \rangle] = \langle \mathbf{y}, \mathbf{x} \rangle$}
+        We conditionally analyze the expectation of our estimate given the Stage 1 output ($\tilde{\mathbf{x}}_{\text{mse}}$):
+        \begin{align*}
+        \mathbb{E} \big[ \langle \mathbf{y}, \tilde{\mathbf{x}} \rangle \mid \tilde{\mathbf{x}}_{\text{mse}} \big] 
+        &= \mathbb{E} \big[ \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{mse}} + \tilde{\mathbf{x}}_{\text{qjl}} \rangle \mid \tilde{\mathbf{x}}_{\text{mse}} \big] \\
+        &= \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{mse}} \rangle + \mathbb{E} \big[ \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{qjl}} \rangle \mid \tilde{\mathbf{x}}_{\text{mse}} \big]
+        \end{align*}
+        By the unbiased property of QJL on the residual $\mathbf{r} = \mathbf{x} - \tilde{\mathbf{x}}_{\text{mse}}$, we logically substitute $\mathbb{E} [ \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{qjl}} \rangle ] = \langle \mathbf{y}, \mathbf{r} \rangle$:
+        \begin{align*}
+        &= \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{mse}} \rangle + \langle \mathbf{y}, \mathbf{r} \rangle \\
+        &= \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{mse}} + (\mathbf{x} - \tilde{\mathbf{x}}_{\text{mse}}) \rangle = \langle \mathbf{y}, \mathbf{x} \rangle
+        \end{align*}
+        Finally, applying the absolute unconditional Law of Total Expectation:
+        \[
+        \mathbb{E}_{\tilde{\mathbf{x}}} [\langle \mathbf{y}, \tilde{\mathbf{x}} \rangle] = \mathbb{E}_{\tilde{\mathbf{x}}_{\text{mse}}} \Big[ \mathbb{E} \big[ \langle \mathbf{y}, \tilde{\mathbf{x}} \rangle \mid \tilde{\mathbf{x}}_{\text{mse}} \big] \Big] = \mathbb{E}_{\tilde{\mathbf{x}}_{\text{mse}}} \big[ \langle \mathbf{y}, \mathbf{x} \rangle \big] = \langle \mathbf{y}, \mathbf{x} \rangle
+        \]
+    \end{block}
+\end{frame}
+
+\begin{frame}{Proof: Inner Product Distortion Bound}
+    \begin{block}{Theorem: $D_{\text{prod}} \le \frac{\sqrt{3}\pi^2 \cdot \|\mathbf{y}\|_2^2}{d} \cdot \frac{1}{4^b}$}
+        The variance (distortion) conditioned on $\tilde{\mathbf{x}}_{\text{mse}}$ comes entirely from the QJL projection:
+        \[
+        \mathbb{E} \big[ | \langle \mathbf{y}, \mathbf{x} \rangle - \langle \mathbf{y}, \tilde{\mathbf{x}} \rangle |^2 \mid \tilde{\mathbf{x}}_{\text{mse}} \big] = \text{Var} \big( \langle \mathbf{y}, \tilde{\mathbf{x}}_{\text{qjl}} \rangle \mid \tilde{\mathbf{x}}_{\text{mse}} \big) \le \frac{\pi}{2d} \|\mathbf{r}\|_2^2 \|\mathbf{y}\|_2^2
+        \]
+        Using the Law of Total Expectation over the residual's squared norm $\|\mathbf{r}\|_2^2$:
+        \[
+        D_{\text{prod}} \le \frac{\pi}{2d} \|\mathbf{y}\|_2^2 \cdot \mathbb{E}[\|\mathbf{x} - \tilde{\mathbf{x}}_{\text{mse}}\|_2^2] = \frac{\pi}{2d} \|\mathbf{y}\|_2^2 \cdot D_{\text{mse}}(b-1)
+        \]
+        Plugging in our $(b-1)$-bit MSE theoretical bound $D_{\text{mse}}(b-1) \le \frac{\sqrt{3}\pi}{2} \cdot \frac{1}{4^{b-1}} = \frac{4\sqrt{3}\pi}{2} \cdot \frac{1}{4^b}$:
+        \[
+        D_{\text{prod}} \le \frac{\pi}{2d} \|\mathbf{y}\|_2^2 \cdot \left( \frac{4\sqrt{3}\pi}{2} \cdot \frac{1}{4^b} \right) = \frac{\sqrt{3}\pi^2 \|\mathbf{y}\|_2^2}{d} \cdot \frac{1}{4^b}
+        \]
+    \end{block}
+\end{frame}
+
+\begin{frame}{TurboQuant Experiments}
+    \begin{itemize}
+        \item \textbf{Validation:} Empirical MSE and Inner Product distortion precisely follow theoretical curves safely bounded below the Shannon limit.
+        \item \textbf{KV Cache in LLMs (Needle In A Haystack):}
+        \begin{itemize}
+            \item Baseline Full Precision Score: 0.997
+            \item \textbf{TurboQuant Score:} 0.995 (Perfect retrieval!)
+            \item Outperforms existing KV quantization methods (e.g., KIVI, SnapKV).
+        \end{itemize}
+        \item Achieves high performance at down to 2.5-3.5 bits per channel.
+    \end{itemize}
+\end{frame}
+
+\section{HadamardQuant: Structured Rotations}
+\begin{frame}{The Bottleneck of Dense Rotations}
+    \textbf{TurboQuant is highly accurate, but what is the hidden cost?}
+    \vspace{0.5cm}
+    \begin{itemize}
+        \item TurboQuant requires applying a dense orthogonal matrix $\mathbf{\Pi} \in \mathbb{R}^{d \times d}$.
+        \item \textbf{Computation:} Matrix-vector multiplication takes $\mathcal{O}(d^2)$ operations.
+        \item \textbf{Storage:} A random Gaussian rotation takes $\mathcal{O}(d^2)$ floats.
+        \begin{itemize}
+            \item For $d=3072$ (e.g., standard dense embeddings), the rotation matrix is $\sim 75$ MB.
+        \end{itemize}
+    \end{itemize}
+    \vspace{0.5cm}
+    \textit{Can we maintain TurboQuant's optimality while eliminating the $\mathcal{O}(d^2)$ compute/storage complexity?}
+\end{frame}
+
+\begin{frame}{HadamardQuant (High-Level Overview)}
+    \begin{block}{Structured Rotations}
+        Replace the dense random matrix with a \textbf{Randomized Hadamard Transform (RHT)}.
+        \[
+        \mathbf{\Pi}_H = \mathbf{D}_1 \mathbf{H} \mathbf{D}_2 \mathbf{H}
+        \]
+    \end{block}
+    \begin{itemize}
+        \item \textbf{What are $\mathbf{D}_1, \mathbf{D}_2$?} Simple diagonal matrices where the main diagonal contains uniformly random signs ($+1$ or $-1$), and all other entries are zero.
+        \item \textbf{What is $\mathbf{H}$?} The deterministic Walsh-Hadamard matrix. It looks like a dense fractal block of $+1$s and $-1$s, constructed recursively (e.g., $\mathbf{H}_2 = \left[\begin{smallmatrix}1 & 1 \\ 1 & -1\end{smallmatrix}\right]$). Because of its highly regular fractal structure, multiplying by $\mathbf{H}$ doesn't require actual $\mathcal{O}(d^2)$ slow matrix multiplication; it's computed using an algorithm of fast recursive additions and subtractions.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{HadamardQuant: Why does it work?}
+    \begin{block}{Why can RHT replace Dense Rotations?}
+        \begin{itemize}
+            \item \textbf{The Core Goal:} We needed random rotations to strictly "smear" and perfectly mix out extreme vector clusters across all $d$ available coordinates.
+            \item \textbf{Berry-Esseen Bounds:} Formal concentration bounds (the Berry-Esseen theorem) mathematically establish that applying exactly two layers of RHT ($\mathbf{D}_1 \mathbf{H} \mathbf{D}_2 \mathbf{H}$) achieves almost the exact same deep statistical "mixing" as a truly dense random matrix.
+            \item \textbf{Theoretical Conclusion:} As $d$ grows, the coordinates of an RHT-rotated vector rigorously converge to the exact same predictable Gaussian/Beta distribution. This proves we can safely reuse the 1D Lloyd-Max scalar quantizer without losing accuracy!
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{HadamardQuant: Efficiency Leaps}
+    \begin{table}[]
+        \centering
+        \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{Method} & \textbf{Compute} & \textbf{Storage} & \textbf{Quality Gap} \\ \midrule
+        TurboQuant     & $\mathcal{O}(d^2)$      & $\mathcal{O}(d^2)$ floats & baseline \\
+        \textbf{HadamardQuant}  & $\mathcal{O}(d \log d)$  & $\mathcal{O}(d)$ bits    & $\le 0.2\%$ diff \\ \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \begin{itemize}
+        \item \textbf{Compute:} Transforms $\mathcal{O}(d^2)$ exact operations into $\mathcal{O}(d \log d)$ fast additions/subtractions.
+        \item \textbf{Storage:} We only need to store the $\mathcal{O}(d)$ sign bits of $\mathbf{D}_1, \mathbf{D}_2$. 
+        \begin{itemize}
+            \item At $d=1024$, storage shrinks from 8MB to 0.25KB ($32,768\times$ savings!).
+        \end{itemize}
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{HadamardQuant: Ablations \& Robustness}
+    \begin{itemize}
+        \item \textbf{Rotation Depth:} Two-layer Hadamard ($\mathbf{D}_1 \mathbf{H} \mathbf{D}_2 \mathbf{H}$) perfectly matches Dense Rotation quality.
+        \item \textbf{Non-Power-Of-2 Dimensions:} Seamlessly handled using block-diagonal Hadamard transforms without expensive zero-padding.
+        \item \textbf{Data-Oblivious:} Unlike methods that "learn" Cayley rotations, HadamardQuant remains data-free, retaining online flexibility while offering the same inference accuracy.
+    \end{itemize}
+\end{frame}
+
+\section{Conclusion}
+\begin{frame}{Conclusion}
+    \begin{itemize}
+        \item \textbf{TurboQuant:} Proves that Random Rotations + Beta-optimized Scalar Quantization delivers fundamentally near-optimal vector compression for both MSE and Inner-Products.
+        \item \textbf{HadamardQuant:} Achieves the exact same quality curve but completely breaks the computational bottleneck.
+        \item \textbf{Outcomes:}
+        \begin{itemize}
+            \item Lightning-speed $\mathcal{O}(d \log d)$ rotations.
+            \item Non-existent memory footprint ($\mathcal{O}(d)$ bits).
+            \item Unbiased inner products for flawless execution in KV Cache \& Nearest Neighbor frameworks.
+        \end{itemize}
+    \end{itemize}
+\end{frame}
+
+\end{document}

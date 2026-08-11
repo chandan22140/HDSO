@@ -1,0 +1,89 @@
+{
+  "config": {
+    "glove": "data/glove.6B.100d.txt",
+    "n_base": 10000,
+    "n_query": 500,
+    "b_list": [
+      2,
+      3,
+      4
+    ],
+    "block": 4,
+    "n_seeds": 3,
+    "out": "runs/ann_glove_v2.json"
+  },
+  "results": {
+    "dense_at_b_b2": {
+      "recall10_mean": 0.6856666666666666,
+      "recall10_std": 0.006379829325477452,
+      "mse_per_coord": 0.001157490132794474,
+      "bits_per_orig_coord": 2
+    },
+    "dense_iso_b2": {
+      "recall10_mean": 0.7969333333333332,
+      "recall10_std": 0.00368178700572909,
+      "mse_per_coord": 0.00033836996512477837,
+      "bits_per_orig_coord": 3
+    },
+    "rht_pad_b2": {
+      "recall10_mean": 0.7192666666666666,
+      "recall10_std": 0.002499777767900343,
+      "mse_per_coord": 0.0009338201771519151,
+      "bits_per_orig_coord": 2.56
+    },
+    "rht_block_b2": {
+      "recall10_mean": 0.6387999999999999,
+      "recall10_std": 0.0011430952132987942,
+      "mse_per_coord": 0.006211851803324203,
+      "bits_per_orig_coord": 2
+    },
+    "dense_at_b_b3": {
+      "recall10_mean": 0.7969333333333332,
+      "recall10_std": 0.00368178700572909,
+      "mse_per_coord": 0.00033836996512477837,
+      "bits_per_orig_coord": 3
+    },
+    "dense_iso_b3": {
+      "recall10_mean": 0.8782666666666666,
+      "recall10_std": 0.002753583523741793,
+      "mse_per_coord": 9.34230636783936e-05,
+      "bits_per_orig_coord": 4
+    },
+    "rht_pad_b3": {
+      "recall10_mean": 0.8192666666666666,
+      "recall10_std": 0.0031084115271665367,
+      "mse_per_coord": 0.0002676709946546699,
+      "bits_per_orig_coord": 3.84
+    },
+    "rht_block_b3": {
+      "recall10_mean": 0.7382,
+      "recall10_std": 0.005694441734416706,
+      "mse_per_coord": 0.005806680933972759,
+      "bits_per_orig_coord": 3
+    },
+    "dense_at_b_b4": {
+      "recall10_mean": 0.8782666666666666,
+      "recall10_std": 0.002753583523741793,
+      "mse_per_coord": 9.34230636783936e-05,
+      "bits_per_orig_coord": 4
+    },
+    "dense_iso_b4": {
+      "recall10_mean": 0.9201333333333332,
+      "recall10_std": 0.0026948510575210524,
+      "mse_per_coord": 2.997485328438723e-05,
+      "bits_per_orig_coord": 5
+    },
+    "rht_pad_b4": {
+      "recall10_mean": 0.8882666666666665,
+      "recall10_std": 0.004619764303752104,
+      "mse_per_coord": 7.353116862148579e-05,
+      "bits_per_orig_coord": 5.12
+    },
+    "rht_block_b4": {
+      "recall10_mean": 0.8283333333333333,
+      "recall10_std": 0.002322833518691333,
+      "mse_per_coord": 0.005682382001329956,
+      "bits_per_orig_coord": 4
+    }
+  }
+}

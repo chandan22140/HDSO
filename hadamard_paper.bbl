@@ -1,0 +1,50 @@
+\begin{thebibliography}{7}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Ashkboos et~al.(2024)Ashkboos, Mohtashami, Croci, Li, Cameron, Jaggi,
+  Alistarh, Hoefler, and Hensman]{ashkboos2024quarot}
+Saleh Ashkboos, Amirkeivan Mohtashami, Maximilian~L Croci, Bo~Li, Pashmina
+  Cameron, Martin Jaggi, Dan Alistarh, Torsten Hoefler, and James Hensman.
+\newblock Quarot: Outlier-free 4-bit inference in rotated llms.
+\newblock \emph{arXiv preprint arXiv:2404.00456}, 2024.
+
+\bibitem[Chee et~al.(2023)Chee, Cai, Kuleshov, and De~Sa]{chee2023quip}
+Jerry Chee, Yaohui Cai, Volodymyr Kuleshov, and Christopher~M De~Sa.
+\newblock Quip: 2-bit quantization of large language models with guarantees.
+\newblock \emph{Advances in Neural Information Processing Systems},
+  36:\penalty0 4396--4429, 2023.
+
+\bibitem[Jegou et~al.(2010)Jegou, Douze, and Schmid]{jegou2010product}
+Herve Jegou, Matthijs Douze, and Cordelia Schmid.
+\newblock Product quantization for nearest neighbor search.
+\newblock \emph{IEEE transactions on pattern analysis and machine
+  intelligence}, 33\penalty0 (1):\penalty0 117--128, 2010.
+
+\bibitem[Liu et~al.(2024)]{liu2024spinquant}
+Zhewei Liu et~al.
+\newblock Spinquant: Llm quantization with learned rotations.
+\newblock \emph{arXiv preprint arXiv:2405.16406}, 2024.
+
+\bibitem[Shannon et~al.(1959)]{shannon1959coding}
+Claude~E Shannon et~al.
+\newblock Coding theorems for a discrete source with a fidelity criterion.
+\newblock \emph{IRE Nat. Conv. Rec}, 4\penalty0 (142-163):\penalty0 1, 1959.
+
+\bibitem[Tseng et~al.(2024)Tseng, Cheung, et~al.]{tseng2024quip}
+Isaac Tseng, Jerry Cheung, et~al.
+\newblock Quip\#: Even better llm quantization with hadamard incoherence and
+  lattice codebooks.
+\newblock \emph{arXiv preprint arXiv:2402.04396}, 2024.
+
+\bibitem[Zandieh et~al.(2026)Zandieh, Han, Mirrokni, and
+  Karbasi]{zandieh2025turboquant:2026}
+Amir Zandieh, Insu Han, Vahab Mirrokni, and Amin Karbasi.
+\newblock Turboquant: Random rotation for near-optimal online vector
+  quantization.
+\newblock \emph{ICLR}, 2026.
+
+\end{thebibliography}

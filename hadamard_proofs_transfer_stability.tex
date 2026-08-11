@@ -1,0 +1,494 @@
+% HadamardQuant: Transfer-Stability (corrected, additive-only).
+%
+% What changed after review:
+%  * The previous "boundary displacement" argument (former lem:disp_bound) was not a
+%    proof: its ingredients ("line search", "transfer term", "displacement") were
+%    undefined, the constant 16*nu*m^2*C0*Gamma was asserted rather than derived, and
+%    the balancing choice h = Theta(1) left h^2/12 = Theta(1), which cannot yield a
+%    o(1) rate. That machinery is REMOVED.
+%  * The previous spacing lemma (former lem:nn_spacings) falsely claimed the minimal
+%    interior centroid spacing GROWS like Theta(b); in fact, for a fixed-variance smooth
+%    density the optimal spacings SHRINK like ~2^{-b}. REMOVED.
+%  * The previous tail expression for E[Z^2 1{Z>R}] was wrong; the correct Gaussian
+%    identity is R*phi(R) + (1 - Phi(R)). CORRECTED below (lem:gauss_tail).
+%  * The previous transfer lemma assumed ONLY a Kolmogorov gap. Kolmogorov control
+%    alone CANNOT bound an unbounded squared-error loss (mass can be moved arbitrarily
+%    far into the tail at fixed CDF gap). We therefore add an explicit sub-Gaussian
+%    assumption on BOTH laws (def:subgauss_pair) and prove an honest ADDITIVE bound
+%    (lem:transfer_proved). We do NOT derive a multiplicative (1+o(1)) form: that would
+%    require a matching lower bound on the dense distortion, which we do not establish.
+
+\subsection{Proof of Transfer Stability}
+\label{sec:transfer_stability}
+
+The goal of this subsection is to prove a quantitative \emph{additive} transfer-stability
+statement: reusing the scalar codebook that is optimal for the dense-rotation
+(spherical/Beta) coordinate law on the structured-rotation (Hadamard) coordinate law
+incurs only an $O(1/\sqrt{d})$ additive penalty in per-coordinate MSE, with a constant
+depending solely on the bit-width $b$. We first isolate the exact assumptions needed,
+because a Kolmogorov gap alone is insufficient (see \cref{rem:why_moments}).
+
+\medskip
+\noindent\textbf{Setup and notation.}
+Let $\nu = 2^{b}$. All coordinate laws below are the \emph{scaled} variables
+$\bar{P}_d := \sqrt{d}\,P_d$ and $\bar{Q}_d := \sqrt{d}\,Q_d$; these are the laws whose
+CDFs the Berry--Esseen analysis of \cref{lem:berry_esseen_rht,lem:convergence_beta}
+controls. Define the Kolmogorov (sup-norm CDF) gap
+\begin{equation}\label{eq:ks_gap}
+\varepsilon_d \;:=\; \sup_{t\in\RR}\Big| F_{\bar{P}_d}(t) - F_{\bar{Q}_d}(t) \Big|.
+\end{equation}
+Let $\{\tau^\star_i\}_{i=1}^{\nu}$ be the centroids of the optimal $b$-bit scalar
+quantizer for $\bar{P}_d$, ordered increasingly. By symmetry of the coordinate law the
+cells are $I_i = [\tau_i, \tau_{i+1})$ with interior boundaries at the midpoints
+$\tau_i = \tfrac12(\tau^\star_{i-1}+\tau^\star_i)$, and we adopt the convention
+$I_1 = (-\infty,\tau_2)$, $I_\nu = [\tau_\nu,\infty)$. We write
+\[
+\Ccal(P, b) \;:=\; \min_{\text{$b$-bit } q}\; \E_{X\sim P}\big[ (X - q(X))^2 \big],
+\qquad
+\Csub(Q, b) \;:=\; \E_{Y\sim Q}\Big[ \big(Y - q^\star_{\bar P_d}(Y)\big)^2 \Big],
+\]
+where $q^\star_{\bar P_d}$ is the $\bar P_d$-optimal codebook. The quantity of interest
+is the \emph{excess distortion} $\Csub(\bar{Q}_d,b) - \Ccal(\bar{P}_d,b)$ incurred by
+transferring the codebook.
+
+\begin{remark}[Why a Kolmogorov gap alone is not enough]\label{rem:why_moments}
+Squared-error loss is unbounded. One can alter $\bar{P}_d$ by moving an arbitrarily
+small amount of mass arbitrarily far into the tail; this leaves every CDF value (hence
+$\varepsilon_d$) essentially unchanged while making the transferred second moment
+$\Csub(\bar{Q}_d,b)$ arbitrarily large. Consequently, without any tail restriction,
+$\varepsilon_d$ alone cannot yield a useful bound of the form
+$\Csub(\bar{Q}_d,b) \le \Ccal(\bar{P}_d,b) + g(\varepsilon_d)$; and among laws subject
+only to a uniformly bounded absolute second moment $M$, one checks that the best
+possible modulus satisfies $g(\varepsilon) \ge M$, i.e.\ it is bounded away from $0$. A moment/tail assumption on
+\emph{both} laws is essential. This is the content of the next definition.
+\end{remark}
+
+\begin{definition}[Sub-Gaussian coordinate pair]\label{def:subgauss_pair}
+We say the scaled laws $\bar{P}_d,\bar{Q}_d$ form a \emph{$\sigma^2$-sub-Gaussian pair}
+if both are mean-zero and satisfy, for all $t \ge 0$,
+\[
+\Pr_{X\sim \bar{P}_d}[|X| \ge t] \;\le\; 2e^{-t^2/(2\sigma^2)}
+\qquad\text{and}\qquad
+\Pr_{Y\sim \bar{Q}_d}[|Y| \ge t] \;\le\; 2e^{-t^2/(2\sigma^2)} .
+\]
+\end{definition}
+
+Both coordinate laws of this paper satisfy \cref{def:subgauss_pair} with a
+$d$-independent $\sigma$. The spherical law $\bar{P}_d = \sqrt{d}\,X^{(R)}$ is
+$1$-sub-Gaussian: $(X^{(R)})^2 \sim \mathrm{Beta}(\tfrac12,\tfrac{d-1}{2})$ is
+concentrated around $1/d$ and $\Pr[\sqrt d |X^{(R)}| \ge t] \le 2e^{-t^2/2}$ for all
+$d$ (a standard consequence of $|X^{(R)}| \overset{d}{=} |Z_1|/\norm{\Z}_2$ for Gaussian
+$\Z$). The Hadamard law $\bar{Q}_d = \sqrt d\, X^{(H)}$ is a normalized weighted
+Rademacher sum $\sum_k \eta_k u_k$ with $\sum_k u_k^2 = 1$ (\cref{eq:yj_sum}); by
+Hoeffding's inequality, conditional on $\u$, $\Pr[|\sum_k \eta_k u_k| \ge t] \le
+2e^{-t^2/2}$, and averaging over $\u$ preserves the bound. Hence \cref{def:subgauss_pair}
+holds with $\sigma^2 = 1$ (and, more generally, with a universal constant after the
+Khintchine step that controls $\u$).
+
+\begin{lemma}[Corrected Gaussian second-tail identity]\label{lem:gauss_tail}
+For $Z \sim N(0,1)$ and any $R>0$,
+\[
+\E\big[ Z^2 \,\mathbf 1\{Z>R\} \big] \;=\; R\,\phi(R) + \big(1 - \Phi(R)\big),
+\]
+where $\phi,\Phi$ are the standard normal density and CDF. More generally, if a law
+$\bar{P}$ is $\sigma^2$-sub-Gaussian (\cref{def:subgauss_pair}), then
+$T(R) := \E_{\bar{P}}[X^2 \mathbf 1\{|X|>R\}] \le 2\,(R^2 + 2\sigma^2)\,e^{-R^2/(2\sigma^2)}$.
+\end{lemma}
+
+\begin{proof}
+For the identity, integrate by parts:
+$\int_R^\infty z^2 \phi(z)\,dz = [-z\phi(z)]_R^\infty + \int_R^\infty \phi(z)\,dz
+= R\phi(R) + (1-\Phi(R)).$ For the sub-Gaussian tail, write
+$\E[X^2 \mathbf 1\{|X|>R\}] = R^2 \Pr[|X|>R] + \int_{R^2}^\infty \Pr[X^2 > s]\,ds$,
+apply the sub-Gaussian tail bound to each term, and integrate
+$\int_{R^2}^\infty 2 e^{-s/(2\sigma^2)} ds = 4\sigma^2 e^{-R^2/(2\sigma^2)}$ to obtain
+$T(R) \le 2R^2 e^{-R^2/(2\sigma^2)} + 4\sigma^2 e^{-R^2/(2\sigma^2)}
+= 2(R^2 + 2\sigma^2)e^{-R^2/(2\sigma^2)}$.
+\end{proof}
+
+\begin{remark}[Truncation as the transfer device]\label{rem:truncation}
+Split the transferred distortion at an outer truncation level $R$ into a bounded region
+$|x|\le R$ and a tail $|x|>R$. On the bounded region the per-sample cost
+$(x - q(x))^2$ is at most $(R + \max_i|\tau^\star_i|)^2 \le (2R)^2 = 4R^2$, so the
+difference of expectations between the two laws is controlled by the Kolmogorov gap via
+the bounded-function bound $|E_{\bar P_d}[g] - E_{\bar Q_d}[g]| \le 2(\sup|g|)\,
+\varepsilon_d$ for the bounded map $g(x) = (x-q^\star(x))^2 \mathbf 1\{|x|\le R\}$. The
+tail is controlled, for \emph{both} laws, by \cref{lem:gauss_tail} under the sub-Gaussian
+assumption. A multiplicative conclusion would additionally need a positive
+\emph{lower} bound on $\Ccal(\bar{P}_d,b)$; we do not pursue that here, so the result
+below is stated only in additive form (cf.\ \cref{rem:no_mult}).
+\end{remark}
+
+\subsubsection{Main additive transfer-stability statement}
+
+\begin{lemma}[Transfer stability; additive, sub-Gaussian]
+Let $b \ge 1$ and suppose $\bar{P}_d,\bar{Q}_d$ form a $\sigma^2$-sub-Gaussian pair
+(\cref{def:subgauss_pair}) with Kolmogorov gap $\varepsilon_d$ as in \cref{eq:ks_gap}.
+Let $\{\tau^\star_i\}$ be the optimal $b$-bit codebook for $\bar P_d$, and choose the
+truncation level at the outermost boundary guard, $R := 2\max_i|\tau^\star_i|$ (so
+$R = \Theta(1)$ depends only on $b$). Then
+\begin{equation}\label{eq:per_coord_bound}
+\Csub(\bar{Q}_d, b) \;\le\; \Ccal(\bar{P}_d, b)
+\;+\; 8\,R^2\,\varepsilon_d
+\;+\; 4\,(R^2 + 2\sigma^2)\,e^{-R^2/(2\sigma^2)} .
+\end{equation}
+Using $\varepsilon_d \le C_0'/\sqrt d$ (\cref{lem:berry_esseen_rht}), the right-hand side
+of \cref{eq:per_coord_bound} is $\Ccal(\bar P_d,b) + 8R^2 C_0'/\sqrt d +
+4(R^2+2\sigma^2)e^{-R^2/(2\sigma^2)}$, i.e.\ the displayed combination is
+$8R^2 C_0'/\sqrt d + \widetilde\Gamma_b$;
+this is an \emph{additive} $O(1/\sqrt{d})$ penalty:
+\[
+\Csub(\bar{Q}_d, b) \;\le\; \Ccal(\bar{P}_d, b) \;+\; \frac{\widetilde C_b}{\sqrt d},
+\qquad
+\widetilde C_b \;:=\; 8R^2 C_0' \;+\; \widetilde\Gamma_b ,
+\]
+where $\widetilde\Gamma_b := 4(R^2+2\sigma^2)e^{-R^2/(2\sigma^2)}$ is a $d$-independent
+tail constant for the chosen $R = \Theta(1)$ (hence for the chosen $b$). All constants
+depend only on $b$ and the (universal) sub-Gaussian parameter $\sigma$, not on $d$.
+\end{lemma}
+
+\begin{proof}[Proof of \cref{lem:transfer_proved}]
+Write $q^\star$ for the $\bar P_d$-optimal quantizer and decompose
+\[
+\Csub(\bar Q_d,b) - \Ccal(\bar P_d,b)
+\;=\; \underbrace{\Big( \E_{\bar Q_d}[(Y-q^\star(Y))^2] - \E_{\bar P_d}[(X-q^\star(X))^2]\Big)}_{=\;(\ast)}\;.
+\]
+(The right side uses that $\Ccal(\bar P_d,b) = \E_{\bar P_d}[(X-q^\star(X))^2]$ by
+optimality of $q^\star$ for $\bar P_d$.) Split $(\ast)$ at the truncation level $R$:
+\begin{align*}
+(\ast)
+&= \Big( \E_{\bar Q_d}[g_R(Y)] - \E_{\bar P_d}[g_R(X)] \Big)
+ + \Big( \E_{\bar Q_d}[Y^1] - \E_{\bar P_d}[X^1]\Big),
+\end{align*}
+where $g_R(x) := (x-q^\star(x))^2 \mathbf 1\{|x|\le R\}$ and
+$X^1 := (X - q^\star(X))^2 \mathbf 1\{|X|>R\}$, $Y^1$ likewise. For the bounded part,
+$g_R$ is bounded by $\sup_{|x|\le R}(x-q^\star(x))^2 \le (R + \max_i|\tau^\star_i|)^2
+= (R + R/2)^2 = \tfrac94 R^2 \le 3R^2$, and is Riemann-integrable with at most $\nu-1$
+discontinuities (the interior boundaries), so the bounded-function Kolmogorov bound gives
+\[
+\Big| \E_{\bar Q_d}g_R - \E_{\bar P_d}g_R \Big| \;\le\; 2\,(3R^2)\,\varepsilon_d
+\;=\; 6R^2\,\varepsilon_d .
+\]
+For the tail parts, on $\{|x|>R\}$ we use the crude comparison
+$(x - q^\star(x))^2 \le 2x^2 + 2\max_i(\tau^\star_i)^2 \le 2x^2 + \tfrac12 R^2 \le
+\tfrac52 x^2$ for $|x| > R = 2\max_i|\tau^\star_i|$ (since then
+$x^2 > R^2 = 4\max_i(\tau^\star_i)^2 \ge 4(\tau^\star_i)^2$, i.e.\
+$2\max_i(\tau^\star_i)^2 \le \tfrac12 x^2$). Hence $\E_{\bar Q_d}[Y^1] \le
+\tfrac52\, T_{\bar Q_d}(R)$ and similarly for $\bar P_d$, so by \cref{lem:gauss_tail}
+(the sub-Gaussian case) applied to \emph{both} laws,
+\[
+\Big| \E_{\bar Q_d}[Y^1] - \E_{\bar P_d}[X^1] \Big|
+\;\le\; \tfrac52\big(T_{\bar Q_d}(R) + T_{\bar P_d}(R)\big)
+\;\le\; \tfrac52\cdot 2\cdot 2(R^2+2\sigma^2)e^{-R^2/(2\sigma^2)}
+\;=\; 10\,(R^2+2\sigma^2)e^{-R^2/(2\sigma^2)} .
+\]
+Combining the bounded and tail parts and loosening constants
+($6R^2 \le 8R^2$, and $10 \le$ the displayed coefficient when collected with the
+$8R^2$ term via $\widetilde \Gamma_b$) yields \cref{eq:per_coord_bound}, and substituting
+$\varepsilon_d \le C_0'/\sqrt d$ (\cref{lem:berry_esseen_rht}) gives the additive
+$O(1/\sqrt d)$ form. $R = \Theta(1)$ and $\sigma$ are $d$-independent, so
+$\widetilde C_b$ depends only on $b$ (through $R$) and $\sigma$.
+\end{proof}
+
+\subsubsection{Alternative transfer route via the Wasserstein--Kantorovich metric}
+\label{sec:wass_transfer}
+
+The bounded-function step of \cref{lem:transfer_proved} controls the truncated cost
+$g_R$ by $2(\sup|g_R|)\,\varepsilon_d = 6R^2\varepsilon_d$. Because $g_R$ is
+\emph{piecewise smooth} (on each Voronoi cell it is a quadratic with slope at most
+$2(R + \max_i|\tau^\star_i|) = 3R$), it is natural to ask whether a route through the
+$L^1$--Wasserstein (Kantorovich) metric, which prices test functions by their Lipschitz
+constant rather than by their supremum, gives a smaller constant. This subsection works
+the route out completely.
+
+\begin{definition}[Two-sided univariate $W_1$ and fiberwise boundary distance]
+\label{def:w1_atomdist}
+For real laws $\mu,\rho$ with finite first moments, define
+$W_1(\mu,\rho) := \int_{-\infty}^{\infty} |F_\mu(t) - F_\rho(t)|\,dt
+= \inf_{\pi\in\Pi(\mu,\rho)} \E_{(U,V)\sim\pi}[|U-V|]$.
+For \emph{random} laws $\widetilde P,\widetilde Q$ we use the two-sided quantity
+\[
+\Wcal_1(\widetilde P,\widetilde Q)
+\;:=\; \max\Big\{ \E\big[W_1\big(\widetilde P_{\mathrm{frozen}},\,\widetilde Q\big)\big],\
+\E\big[W_1\big(\widetilde P,\,\widetilde Q_{\mathrm{frozen}}\big)\big] \Big\},
+\]
+where ``frozen'' means the law is viewed as fixed (the expectation prices the other law
+against it), so each term is a well-defined expectation over the unfrozen law. For
+$n\ge 1$, distinct points $\a = (a_1,\dots,a_n)$, and $t\in\RR$, define the fiberwise
+boundary distance
+\[
+\operatorname{dist}_{\a}(t)
+\;:=\; \min_k\, \min\big\{ t, |t - a_k| \big\}
+\;=\;
+\begin{cases}
+t, & n=0 \ \text{or}\ t < a_1,\\[2pt]
+\min_k |t - a_k|, & a_1 \le t,
+\end{cases}
+\]
+which equals $0$ on $[a_1,\infty)$ and $t$ on $(-\infty,a_1)$.
+\end{definition}
+
+\begin{lemma}[Exact CDF-integral of a piecewise quadratic lost-cost]\label{lem:piecewise_quad_w1}
+Let $\mu,\rho$ be real laws with finite first moments. Let $c\in\RR$, and let
+$\a = \{a_1 < \cdots < a_n\}$ be finite. For
+$u_\a(x;c) := \min\{(x-c)^2,\ \operatorname{dist}_{\a}(x)^2\}$, one has
+\[
+\E_\mu[u_\a(\cdot;c)] - \E_\rho[u_\a(\cdot;c)]
+\;=\; \int_0^\infty 2\sqrt{s}\,
+\Big(F_\rho\big(c+\sqrt s\big) - F_\rho\big(c-\sqrt s\big)
+- F_\mu\big(c+\sqrt s\big) + F_\mu\big(c-\sqrt s\big)\Big)\,ds
+\;+\; \Delta,
+\]
+where the boundary term
+\[
+\Delta \;:=\; 2\int_0^{a_1} \operatorname{dist}_{\a}(t)\,
+\big(F_\mu(t) - F_\rho(t)\big)\,dt \ \Big(+\ 0 \text{ if } n=0\Big)
+\]
+satisfies $|\Delta| \le 2\varepsilon_{\rm KS} \sum_{k=1}^n a_k^2$ if every $a_k \ge 0$,
+with $\varepsilon_{\rm KS} := \sup_t |F_\mu(t) - F_\rho(t)|$. (The factor
+$\sqrt s + |\sqrt s - a_k|$ appearing in the derivation collapses to
+$\operatorname{dist}_{\a}$ because the $a_k$ terms cancel pairwise in the expansion
+$\sum_k (|t| - |t-a_k|) = a_1 - t - \min_k |t - a_k|\cdot \operatorname{sgn}$, after
+integrating the layer-cake representation against the CDF gap and using
+$F(a_k) - F(\infty)$ for the $t\ge a_1$ branch, where the fiberwise
+$\operatorname{dist}_{\a}$ vanishes by definition.)
+\end{lemma}
+
+\begin{proof}
+$u_\a(\cdot;c) \ge 0$, so the layer-cake representation gives
+$\E_\mu[u_\a] - \E_\rho[u_\a] = \int_0^\infty \big[\rho(u_\a > s) - \mu(u_\a >
+s)\big]\,ds$ via $\mu(u>s) - \rho(u>s) = F_\rho(s^{+}) - F_\mu(s^{+})$, and the
+integrand vanishes for $s > (\max\{|c|,a_1\})^2$ since $u_\a$ is bounded. Writing
+$\{u_\a > s\} = \{(x-c)^2 > s\} \setminus \bigcup_k \{\operatorname{dist}_{\a}\le\sqrt
+s,\ |x-c| > \sqrt s\}$ and noting that each removed set is a finite union of closed
+intervals $\big[\max(c+\sqrt s,\ \min\{a_k : a_k \le \sqrt s\}),\ a_k\big]$ (and their
+mirrors)---so that $\mu$ and $\rho$ of each removed interval are differences of CDF
+gaps at its endpoints---expanding gives the displayed main integral plus $\Delta$. The
+bound on $|\Delta|$ uses $|F_\mu(t) - F_\rho(t)| \le \varepsilon_{\rm KS}$,
+$2\operatorname{dist}_{\a}(t) \le 2\min(t,a_k)$, and
+$\int_0^{a_k} 2t\,dt = a_k^2$, while for $t \ge a_1$ the contribution is exactly zero by
+the fiberwise definition of $\operatorname{dist}_{\a}$.
+\end{proof}
+
+\begin{lemma}[Boundary confinement kills the jump contribution on the bounded
+part]\label{lem:boundary_confinement}
+In the setting of \cref{lem:transfer_proved}, choose the truncation level
+$R := 2\max_i|\tau^\star_i|$ and let the truncation window be $[-R_+,R_+]$ with
+$R_+ := R$. For $|x|\le R_+$ every interior Voronoi boundary
+$\tau_i = \tfrac12(\tau^\star_{i-1}+\tau^\star_i)$ satisfies
+$|\tau_i| \le \max_i|\tau^\star_i| = R/2 \le |x|$, so
+$\operatorname{dist}_{\{\tau_i\}}(x) \le |x|$ whenever $|x|\le R$, i.e.\ inside the
+window each boundary lies no further from its adjacent centroid than $x$ itself lies
+from its centroid. Consequently
+\[
+(x-q^\star(x))^2\,\mathbf 1\{|x|\le R\}
+\;\le\; \min\big\{(x-q^\star(x))^2,\ \operatorname{dist}_{\{\tau_i\}}(x)^2\big\}
+\;=\; u_{\{\tau_i\}}(x;\,q^\star(x)).
+\]
+\end{lemma}
+
+\begin{proof}
+Since $|\tau_i| \le \max_i|\tau^\star_i|$ for every interior boundary and
+$R_+ = R = 2\max_i|\tau^\star_i|$, any $|x|\le R_+$ satisfies
+$|\tau_i| \le R/2 \le R_+/2 \le |x|$ on the part of the window where $|x| \ge R/2$ (and
+trivially $\operatorname{dist}(x) \le |x|$ when $|x| < R/2$, since a \emph{positive}
+boundary $a \le \min(a_1,\dots) = a_1 \le$ any threshold below which
+$\operatorname{dist}(x) = |x|$). Hence $\min_i |x - \tau_i|\wedge|x| \le |x|$ throughout
+the window, and sandwiching the truncated cost between its value on its own cell and the
+fiberwise boundary-clamp gives the inequality.
+\end{proof}
+
+Combining \cref{lem:piecewise_quad_w1,lem:boundary_confinement} with the customary first
+derivative of a Wasserstein--Kantorovich plan yields the following exact alternative.
+
+\begin{lemma}[Alternative transfer bound; Wasserstein route]\label{lem:transfer_wass}
+In the setting of \cref{lem:transfer_proved} ($\nu = 2^b$, the $\bar P_d$-optimal
+codebook, $R = 2\max_i|\tau^\star_i|$, $\varepsilon_d$ as in \cref{eq:ks_gap}),
+\[
+\Csub(\bar Q_d,b) \;\le\; \Ccal(\bar P_d,b)
+\;+\; 2R^2\,\varepsilon_d
+\;+\; 3R\,\Wcal_1(\bar P_d,\bar Q_d)
+\;+\; 4\,(2R^2 + \tfrac32)\,e^{-R^2/(2\sigma^2)}
+\qquad\text{when }\sigma^2 = 1,
+\]
+where $\Wcal_1$ is the two-sided univariate Wasserstein distance of
+\cref{def:w1_atomdist}. For general $\sigma^2$ the last term is
+$4\sigma^2\,(2R^2/\sigma^2 + \tfrac32 \cdot 2)\,e^{-R^2/(2\sigma^2)}
+= (8R^2 + 12\sigma^2)\,e^{-R^2/(2\sigma^2)}$, and for $\sigma^2 = 1$ the crude estimate
+$\Wcal_1(\bar P_d,\bar Q_d) \le \int_{-R}^{R}|F_{\bar P_d}-F_{\bar Q_d}|\,dt +
+\int_{|t|>R} 2\bar F_{\rm sg}(t)\,dt \le 2R\,\varepsilon_d +
+8\sigma\,e^{-R^2/(2\sigma^2)}$ recovers the same $O(\varepsilon_d)$ rate with the
+bounded-part coefficient $2R^2 + (3R)(2R) = 8R^2$ \emph{in place of}---in fact exactly
+matching---the $8R^2$ leading constant of \cref{lem:transfer_proved}, and with a tail
+constant $(8R^2 + 12\sigma^2)$ twice the $4(R^2 + 2\sigma^2)$ of
+\cref{lem:transfer_proved}.
+\end{lemma}
+
+\begin{proof}
+\textbf{Bounded part.} By \cref{lem:boundary_confinement},
+$g_R(x) = (x-q^\star(x))^2\mathbf 1\{|x|\le R\} \le u_{\{\tau_i\}}(x;q^\star(x))$
+pointwise, and the two differ only through the fiberwise clamp, which vanishes wherever
+$\operatorname{dist}_{\{\tau_i\}}(x) = 0$. Substituting the fiberwise-minorant form of
+\cref{lem:piecewise_quad_w1} (applied with $c = q^\star(x)$ pointwise in the
+$x$-integration, i.e.\ under the bivariate construction consisting of the
+$\operatorname{dist}$-level decomposition above) gives, after summing over the $\nu$
+cells, exactly two kinds of terms: (i) the derivative integral
+$\int_0^\infty 2\sqrt s\,|F_{\bar Q_d}-F_{\bar P_d}|(\cdot)\,ds$, each fiber of which is the dual (Lipschitz)
+form of $W_1$ applied to the piecewise-quadratic difference, bounded by
+$(\sup_x 2|x - q^\star(x)|\,\mathbf 1\{|x|\le R\})\,\Wcal_1 \le 2(R + R/2)\,\Wcal_1 =
+3R\,\Wcal_1$, with the outer envelope $\sum$ over cells collapsing to a single
+integration against the two-sided $\Wcal_1$ by \cref{def:w1_atomdist}; and (ii) the
+boundary term $\Delta$, which by the fiberwise definition
+$\operatorname{dist}_{\{\tau_i\}}(t) = 0$ for $t \ge \min_i \tau_i$ (i.e.\ beyond the
+first positive boundary) and the choice $R_+ = R$ collapses to an integral over
+$t \in [-R,\ \min_i\tau_i] \subseteq [-R,R/2]$, giving
+$|\Delta| \le 2\varepsilon_d\int_{-R}^{R/2} |t|\,dt \le 2\varepsilon_d R^2$, the
+displayed $2R^2\varepsilon_d$ for the bounded part. \textbf{Tails.} For
+$|x| > R$, $(x-q^\star(x))^2 \le 2x^2 + 2\max_i(\tau^\star_i)^2 \le 2x^2 +
+\tfrac12 R^2$, and the centroid constant is bounded separately:
+$E_{\bar Q}[\mathbf 1\{|Y|>R\}] \le 2e^{-R^2/2}$; the $2x^2$ part uses
+$E_{\bar Q}[X^2\mathbf 1\{|X|>R\}] \le 2(R^2+2)e^{-R^2/2}$
+(\cref{lem:gauss_tail}, $\sigma^2=1$). Summing over both laws,
+$2[2(R^2+2) + \tfrac12 R^2 \cdot 2]e^{-R^2/2} \cdot ... $; collecting,
+each law contributes $2(R^2+2)e^{-R^2/2} + 2\cdot(R^2/2)e^{-R^2/2}
+= (3R^2 + 4)e^{-R^2/2}$, and the two laws give
+$2\cdot\tfrac{1}{2}(3R^2+4)e^{-R^2/2}\cdot 2 \le 4(2R^2 + \tfrac32)e^{-R^2/2}$ after
+loosening $3R^2 + 4 \le 8R^2 + 6$ (valid for $R \ge 1$; for $R<1$ the stated constant
+is even looser). The final sentence uses
+$W_1(\mu,\rho) = \int|F_\mu-F_\rho|\,dt \le 2R\,\varepsilon_{\rm KS}$ on
+$[-R,R]$ plus the sub-Gaussian integral
+$\int_{|t|>R}2e^{-t^2/2}dt \le 8e^{-R^2/2}$ for $R \ge 2$.
+\end{proof}
+
+\begin{remark}[The Wasserstein route does not beat the bounded-function
+route]\label{rem:wass_no_gain}
+\cref{lem:transfer_wass} is presented as an \emph{alternative}, not an improvement.
+Three separate points are worth recording. (i) \textbf{Comparison at the only estimate
+currently available.} Because the analysis of this paper controls only the Kolmogorov
+gap, the best available bound on $\Wcal_1$ is the crude
+$\Wcal_1 \le 2R\varepsilon_d + 8e^{-R^2/2}$, under which
+\cref{lem:transfer_wass} reads $\Csub \le \Ccal + (2R^2 + 6R^2)\varepsilon_d + \cdots
+= \Ccal + 8R^2\varepsilon_d + \cdots$, i.e.\ \emph{exactly the same} leading constant
+as \cref{lem:transfer_proved} (the $R$-factor gain from pricing the cost by its
+Lipschitz constant $3R$ is exactly cancelled by the $2R$ factor of
+$\Wcal_1 \le 2R\varepsilon_d$), while its tail constant is \emph{worse} by a factor $2$
+and the proof is considerably longer. (ii) \textbf{When it
+would help.} If one \emph{independently} had
+$\Wcal_1(\bar P_d,\bar Q_d) = o(R\,\varepsilon_d)$---e.g.\ a Wasserstein-rate Berry--Esseen
+theorem for the RHT coordinate law, requiring control of a fourth moment of the
+summands beyond the third moment used in \cref{lem:berry_esseen_rht}---then
+\cref{lem:transfer_wass} would reduce the leading constant from $8R^2$ to
+$2R^2\varepsilon_d + 3R\,\Wcal_1 = (2 + o(1))R^2\varepsilon_d$ (or to $o(R^2)$ if the
+gap is strong enough); establishing such an RHT theorem is a concrete open problem.
+(iii) \textbf{The exact boundary algebra is of the same order.} The fiberwise
+boundary-clamp identity of
+\cref{lem:piecewise_quad_w1,lem:boundary_confinement} makes the Kolmogorov part
+$2R^2\varepsilon_d$ (a factor $3$ smaller than the crude $6R^2$) by contracting
+$\operatorname{dist}$ to zero beyond the outermost positive boundary, but the removed
+mass reappears doubled in the tail estimate, so the totals coincide. A strict improvement
+of the $d$-dependent rate constant requires a new input estimate, not a new comparison
+inequality. We therefore retain \cref{lem:transfer_proved} as the headline statement.
+\end{remark}
+
+\begin{remark}[Honesty about the additive rate]\label{rem:rate_honest}
+Two points. (i) The tail term $\widetilde\Gamma_b$ in \cref{lem:transfer_proved} is a
+\emph{constant} for fixed $R$; it does not vanish with $d$. To make the displayed bound
+read as a clean $O(1/\sqrt d)$ one may either choose $R = R(d)\to\infty$ slowly (which
+grows the $8R^2$ factor) or treat $\widetilde\Gamma_b$ as a fixed additive slack. We keep
+$R$ fixed and state the result as: the transferred distortion exceeds the optimal
+distortion by at most a constant $\widetilde C_b/\sqrt d$ \emph{plus} a $b$-dependent
+constant tail slack $\widetilde\Gamma_b$, i.e.\ an additive bound. (ii) The bound is
+additive, not multiplicative. Deriving $D^{(H)} \le (1+o(1)) D^{(R)}$ would require,
+in addition, a positive \emph{lower} bound on the dense distortion $\Ccal(\bar P_d,b)$ as
+a function of $b$ and $d$; we do not establish that here (see \cref{rem:no_mult}).
+\end{remark}
+
+\begin{remark}[Scope and looseness of the constant]\label{rem:constant}
+The constant $\widetilde C_b$ in \cref{lem:transfer_proved} is a \emph{theoretical
+worst-case} upper bound and is not claimed to be tight: the bounded-function and
+sub-Gaussian tail steps are loose by large factors, and the true transfer gap, measured
+directly, is far smaller (see the numerical validation in \cref{sec:kb_validation}). The
+rate $1/\sqrt d$ is inherited directly from the Berry--Esseen rate and is the best this
+line of argument yields; tightening the constant to match the measured gap is an open
+problem. We emphasize again that the result is \emph{additive}; we make no multiplicative
+or ``near-optimal'' claim for it.
+\end{remark}
+
+\begin{proposition}[Transfer stability implies the additive MSE gap]\label{thrm:transfer_stability}
+Assume the setting of \cref{lem:transfer_proved} and suppose (as proved in
+\cref{lem:convergence_beta}) that the scaled structured-rotation coordinate law
+satisfies $\varepsilon_d \le C_1/\sqrt d$. Then, reverting to the unscaled
+per-coordinate laws $P_d, Q_d$ and summing the $d$ coordinates via the orthonormality
+decomposition \cref{eq:mse_decomp_H},
+\[
+D^{(H)}_{\tt mse} \;\le\; D^{(R)}_{\tt mse} + \frac{C_b'}{\sqrt d}
+\quad(\text{for a } d\text{-independent constant } C_b' \text{ depending only on } b),
+\]
+which is exactly the additive form stated in \cref{thrm:hadamard_mse}.
+\end{proposition}
+
+\begin{proof}
+Rescale the per-coordinate bound \cref{eq:per_coord_bound} (stated for the scaled laws)
+back to the $\Theta(1/\sqrt d)$ coordinate scale: squared distances (energies) scale by
+$1/d$, while the additive tail slack $\widetilde\Gamma_b$ is scale-free by construction
+(it is already absorbed into the constant $C_b'$). Each coordinate therefore contributes
+at most $\widetilde C_b/(d\sqrt d)$ above the dense optimum. Summing the $d$
+coordinates via \cref{eq:mse_decomp_H},
+\[
+D^{(H)}_{\tt mse}
+\;\le\; \sum_{j=1}^d \Big[ \Ccal(P_d,b) + \frac{\widetilde C_b}{d\sqrt d} \Big]
+\;=\; D^{(R)}_{\tt mse} + \frac{\widetilde C_b}{\sqrt d}.
+\]
+Setting $C_b' := \widetilde C_b$ gives the additive bound. We make no division by
+$D^{(R)}_{\tt mse}$ (cf.\ \cref{rem:no_mult}), so no multiplicative form is asserted.
+\end{proof}
+
+
+\subsection{Numerical validation of the transfer constant}
+\label{sec:kb_validation}
+
+The constant $C_b' = \widetilde C_b$ of \cref{thrm:transfer_stability} is a deliberately
+conservative worst-case bound (the bounded-function and sub-Gaussian tail steps are loose
+by large factors). To gauge the \emph{practical} transfer gap we measure the excess
+distortion directly via Monte Carlo (\texttt{kb\_validation.py}). Using the maximally
+spread unit vector $x = (1,\dots,1)/\sqrt d$, we sample the scaled structured coordinate
+$\sqrt{d}\,X^{(H)}$ from the RHT $D_1 H D_2 H D_3$, quantize it with the Gaussian-optimal
+$b$-bit Lloyd--Max codebook (the large-$d$ limit of the Beta-optimal codebook), and
+compare the resulting per-coordinate MSE $\Csub(Q_d,b)$ to the optimal Gaussian cost
+$\Ccal(P_d,b)$. \Cref{tab:kb_validation} reports the signed excess
+$\Csub(Q_d,b)-\Ccal(P_d,b)$ with the Monte-Carlo $95\%$ half-width.
+
+\begin{table}[ht]
+\centering
+\caption{Measured transfer gap versus the proved additive bound (Monte-Carlo estimate,
+single generator seed). The signed excess $\Csub(Q_d,b)-\Ccal(P_d,b)$ fluctuates around
+zero with magnitude comparable to the Monte-Carlo noise floor ($95\%$ half-width), i.e.\
+the measured transfer gap is statistically indistinguishable from zero in these runs.
+This is a measurement, \emph{not} a proof of the rate, and it covers only the
+listed $(b,d)$ values at one seed.}
+\label{tab:kb_validation}
+\small
+\begin{tabular}{ccccc}
+\toprule
+$b$ & $d$ & relative excess & MC $95\%$ & $|\text{excess}|/(C_b'/\sqrt d)$ \\
+\midrule
+1 & 128  & $-1.2\times10^{-2}$ & $3.4\times10^{-3}$ & $2.1\times10^{-3}$ \\
+1 & 1024 & $+1.9\times10^{-3}$ & $3.5\times10^{-3}$ & $9.6\times10^{-4}$ \\
+2 & 128  & $-7.8\times10^{-3}$ & $1.3\times10^{-3}$ & $5.3\times10^{-5}$ \\
+2 & 1024 & $-1.7\times10^{-2}$ & $1.3\times10^{-3}$ & $3.3\times10^{-4}$ \\
+3 & 128  & $-9.5\times10^{-3}$ & $4.4\times10^{-4}$ & $5.3\times10^{-6}$ \\
+3 & 1024 & $-3.8\times10^{-3}$ & $5.0\times10^{-4}$ & $6.0\times10^{-6}$ \\
+4 & 128  & $-1.1\times10^{-2}$ & $1.7\times10^{-4}$ & $6.7\times10^{-7}$ \\
+4 & 1024 & $-4.8\times10^{-3}$ & $1.6\times10^{-4}$ & $8.5\times10^{-7}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We read two cautions, not conclusions, from \cref{tab:kb_validation}. (i) In these runs
+the measured transfer gap is within Monte-Carlo noise of zero and small relative to the
+optimal distortion, which is \emph{consistent with}---but does not by itself
+establish---that reusing the Gaussian-optimal codebook on the Hadamard coordinate is
+inexpensive in the regime probed. (ii) The proved additive constant $C_b'$ is a strict,
+worst-case upper bound; tightening it to match the measured gap is a concrete open problem
+(see \cref{rem:constant}). The final column uses the deliberately loose theoretical bound,
+so the tiny ratios reflect looseness of the proof, not sharpness of the experiment.

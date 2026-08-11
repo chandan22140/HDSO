@@ -1,0 +1,21 @@
+# Virtual environment
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Large dataset files (GloVe word vectors, over GitHub size limits)
+project/data/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Experiment run outputs
+project/run_*/

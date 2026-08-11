@@ -1,0 +1,74 @@
+\begin{thebibliography}{10}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Ashkboos et~al.(2024)Ashkboos, Mohtashami, Croci, Li, Cameron, Jaggi,
+  Alistarh, Hoefler, and Hensman]{ashkboos2024quarot}
+Saleh Ashkboos, Amirkeivan Mohtashami, Maximilian~L Croci, Bo~Li, Pashmina
+  Cameron, Martin Jaggi, Dan Alistarh, Torsten Hoefler, and James Hensman.
+\newblock Quarot: Outlier-free 4-bit inference in rotated llms.
+\newblock \emph{arXiv preprint arXiv:2404.00456}, 2024.
+
+\bibitem[Charikar(2002)]{charikar2002similarity}
+Moses~S Charikar.
+\newblock Similarity estimation techniques from rounding algorithms.
+\newblock In \emph{Proceedings of the thiry-fourth annual ACM symposium on
+  Theory of computing}, pages 380--388, 2002.
+
+\bibitem[Dasgupta and Gupta(2003)]{dasgupta2003elementary}
+Sanjoy Dasgupta and Anupam Gupta.
+\newblock An elementary proof of a theorem of johnson and lindenstrauss.
+\newblock \emph{Random Structures \& Algorithms}, 22\penalty0 (1):\penalty0
+  60--65, 2003.
+
+\bibitem[Jegou et~al.(2010)Jegou, Douze, and Schmid]{jegou2010product}
+Herve Jegou, Matthijs Douze, and Cordelia Schmid.
+\newblock Product quantization for nearest neighbor search.
+\newblock \emph{IEEE transactions on pattern analysis and machine
+  intelligence}, 33\penalty0 (1):\penalty0 117--128, 2010.
+
+\bibitem[Johnson et~al.(1986)Johnson, Lindenstrauss, and
+  Schechtman]{johnson1986extensions}
+William~B Johnson, Joram Lindenstrauss, and Gideon Schechtman.
+\newblock Extensions of lipschitz maps into banach spaces.
+\newblock \emph{Israel Journal of Mathematics}, 54\penalty0 (2):\penalty0
+  129--138, 1986.
+
+\bibitem[Liu et~al.(2024)]{liu2024spinquant}
+Zhewei Liu et~al.
+\newblock Spinquant: Llm quantization with learned rotations.
+\newblock \emph{arXiv preprint arXiv:2405.16406}, 2024.
+
+\bibitem[Pennington et~al.(2014)Pennington, Socher, and
+  Manning]{pennington2014glove}
+Jeffrey Pennington, Richard Socher, and Christopher Manning.
+\newblock {G}lo{V}e: Global vectors for word representation.
+\newblock In Alessandro Moschitti, Bo~Pang, and Walter Daelemans, editors,
+  \emph{Proceedings of the 2014 Conference on Empirical Methods in Natural
+  Language Processing ({EMNLP})}, pages 1532--1543, Doha, Qatar, October 2014.
+  Association for Computational Linguistics.
+\newblock \doi{10.3115/v1/D14-1162}.
+\newblock URL \url{https://aclanthology.org/D14-1162/}.
+
+\bibitem[Shannon et~al.(1959)]{shannon1959coding}
+Claude~E Shannon et~al.
+\newblock Coding theorems for a discrete source with a fidelity criterion.
+\newblock \emph{IRE Nat. Conv. Rec}, 4\penalty0 (142-163):\penalty0 1, 1959.
+
+\bibitem[Tseng et~al.(2024)Tseng, Cheung, et~al.]{tseng2024quip}
+Isaac Tseng, Jerry Cheung, et~al.
+\newblock Quip\#: Even better llm quantization with hadamard incoherence and
+  lattice codebooks.
+\newblock \emph{arXiv preprint arXiv:2402.04396}, 2024.
+
+\bibitem[Zandieh et~al.(2026)Zandieh, Han, Mirrokni, and
+  Karbasi]{zandieh2025turboquant:2026}
+Amir Zandieh, Insu Han, Vahab Mirrokni, and Amin Karbasi.
+\newblock Turboquant: Random rotation for near-optimal online vector
+  quantization.
+\newblock \emph{ICLR}, 2026.
+
+\end{thebibliography}

@@ -1,0 +1,50 @@
+{
+  "Summary": "HadamardQuant introduces a structured rotation variant of TurboQuant using the Randomized Hadamard Transform (RHT), reducing computation from O(d^2) to O(d log d) and storage from O(d^2) floats to O(d) bits. Under an explicit transfer-stability assumption for scalar codebooks, the paper proves MSE distortion within (1 + O(1/sqrt(d))) of TurboQuant's near-optimal bound. Experiments validate <0.2% MSE gap across dimensions 64-1024 and bit-widths 1-4, with comprehensive ablations on rotation depth, input preconditioning, non-power-of-2 handling, and learned vs data-oblivious rotations.",
+  "Strengths": [
+    "Novel theoretical contribution: first to combine RHT with optimal scalar quantization and provide distortion-rate guarantees via Berry-Esseen + transfer-stability framework",
+    "Full analysis of non-power-of-2 dimensions (zero-padding vs block-diagonal) with precise overhead characterization - practically valuable for real deployments (e.g., d=3072 OpenAI embeddings)",
+    "Dimension threshold characterization (d0 <= 32-64 for 1% gap) gives concrete practical guidance - well below typical model dimensions",
+    "Three-way comparison (random, structured, learned) shows structured rotations offer best theory-practice tradeoff: near-optimal quality, no data dependence, O(d log d) compute",
+    "Thorough ablation suite: rotation depth (1/2/3 layers), D3 input preconditioning on structured inputs (k-sparse vs sign-spikes), block-diagonal strategies, seed variance, learned vs oblivious",
+    "Memory savings of 2048x to 98304x are transformative for deployment on memory-constrained devices",
+    "Honest about limitations: transfer-stability assumption unproven, no CUDA benchmarks, strongest D3 evidence on k-sparse inputs"
+  ],
+  "Weaknesses": [
+    "Transfer-stability assumption (Assumption 1) is not proved - the multiplicative (1+O(1/sqrt(d))) bound is conditional. However, the paper explicitly acknowledges this and frames it as a clear open problem",
+    "Wall-clock speedup not measured - only theoretical O(d log d) vs O(d^2). Paper admits Python FWHT slower than BLAS; CUDA kernel benchmark needed for full validation",
+    "KS test p-values > 0.69 presented as validation, but with n=100k these indicate low test power rather than strong confirmation. Should clarify interpretation",
+    "Sign-spikes ablation shows D3 effect is \"tiny and sometimes inconsistent\" - the k-sparse family gives cleaner separation but is more synthetic",
+    "Main text Methods section minimal (3 lines referencing appendix) - should include algorithm pseudocode for reproducibility",
+    "Learned rotation comparison only at one bit-width; multi-bit analysis would strengthen the three-way comparison",
+    "Inner product distortion (QJL residual) only validated at d=256; no dimension scaling",
+    "No downstream task evaluation (KV cache compression, ANNS) - limits demonstrated practical impact"
+  ],
+  "Originality": 4,
+  "Quality": 3,
+  "Clarity": 3,
+  "Significance": 3,
+  "Questions": [
+    "The transfer-stability assumption is the key open problem. What approaches might prove it? Could concentration of measure for the quantization objective directly yield a proof?",
+    "For the sign-spikes ablation, the D3 effect is weak. Is there a theoretical reason why D3 helps for k-sparse but not sign-spikes? This could inform future preconditioning designs",
+    "The dimension threshold d0 depends on unknown constant C_b. Can the authors give even a rough empirical estimate of C_b from the experiments?",
+    "Has any microbenchmark been done with hadamard_cuda library? Even a preliminary result would strengthen the practical claim",
+    "For block-diagonal at d=3072, the paper recommends block size 64 or 128 but doesn't show MSE comparison at this scale. What is the recommended configuration?",
+    "The learned rotation (SpinQuant-style) matches Hadamard on test data. Could a hybrid approach (structured initialization + light fine-tuning) get the best of both worlds?",
+    "The paper says downstream tasks remain future work. What is the roadmap for KV cache and ANNS evaluation?"
+  ],
+  "Limitations": [
+    "Transfer-stability assumption unproven (explicitly acknowledged)",
+    "No wall-clock latency benchmarks",
+    "No downstream task evaluation (KV cache, ANNS)",
+    "FWHT requires power-of-2 dimensions; non-power-of-2 handling adds complexity",
+    "Strongest D3 evidence only on k-sparse structured inputs"
+  ],
+  "Ethical Concerns": false,
+  "Soundness": 3,
+  "Presentation": 3,
+  "Contribution": 4,
+  "Overall": 8,
+  "Confidence": 4,
+  "Decision": "Accept",
+  "Thoughts": "Reflection: The review is generous but justified. The paper makes a genuinely novel theoretical contribution (first RHT + optimal scalar quantization with guarantees), provides thorough empirical validation, and addresses practical deployment concerns (non-power-of-2, block-diagonal). The unproven assumption is explicitly acknowledged as future work, not hidden. The missing CUDA benchmarks and downstream tasks are acknowledged limitations. For a conference paper, this is a strong contribution. Originality 4 is warranted - the combination of RHT with distortion-rate theory is new. Overall 8 (Strong Accept) is appropriate. I am done."
+}

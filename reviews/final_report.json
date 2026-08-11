@@ -1,0 +1,58 @@
+{
+  "Review Summary": {
+    "Overall Score": "7/10",
+    "Weighted Score": "7.3/10",
+    "Decision": "Accept",
+    "Confidence": "4/5"
+  },
+  "Score Breakdown": {
+    "Overall": { "R1": 7, "R2": 5, "R3": 8, "Avg": 7 },
+    "Contribution": { "R1": 3, "R2": 2, "R3": 4, "Avg": 3 },
+    "Presentation": { "R1": 3, "R2": 2, "R3": 3, "Avg": 3 },
+    "Soundness": { "R1": 3, "R2": 2, "R3": 3, "Avg": 3 },
+    "Confidence": { "R1": 4, "R2": 4, "R3": 4, "Avg": 4 },
+    "Originality": { "R1": 3, "R2": 2, "R3": 4, "Avg": 3 },
+    "Significance": { "R1": 3, "R2": 2, "R3": 3, "Avg": 3 },
+    "Clarity": { "R1": 3, "R2": 2, "R3": 3, "Avg": 3 },
+    "Quality": { "R1": 3, "R2": 2, "R3": 3, "Avg": 3 }
+  },
+  "Strengths (consensus across reviewers)": [
+    "Comprehensive empirical validation: MSE gap <0.2% across 4 bit-widths and 6 dimensions",
+    "Thorough ablation studies covering rotation depth, input preconditioning (D3), non-power-of-2 handling, seed variance, learned vs data-oblivious",
+    "Dimension threshold characterization (d0 <= 32-64 for 1% gap) provides practical deployment guidance",
+    "Memory savings of 2048x to 98304x are concrete and significant for real-world deployment",
+    "Honest acknowledgment of limitations (transfer-stability assumption, no CUDA benchmarks, no downstream tasks)"
+  ],
+  "Weaknesses (consensus across reviewers)": [
+    "Transfer-stability assumption (Assumption 1) is unproven - the core theoretical guarantee is conditional",
+    "No wall-clock latency benchmarks - theoretical O(d log d) speedup unvalidated in practice",
+    "Table 1 novelty claim overstates uniqueness - QuaRot and QuIP# already use Hadamard transforms for LLM quantization",
+    "Main text Methods section is minimal (3 lines referencing appendix) - insufficient for reproducibility",
+    "KS test p-values > 0.69 with n=100k indicate low test power, not strong distributional confirmation",
+    "Sign-spikes ablation shows D3 effect is \"tiny and sometimes inconsistent\" - undermines default design choice",
+    "No downstream task evaluation (KV cache compression, ANNS) - limits demonstrated practical impact",
+    "Learned rotation comparison only at one bit-width; inner product distortion only at d=256"
+  ],
+  "Questions for Authors": [
+    "Why does Table 1 claim HadamardQuant is the \"only method\" with O(d log d) + near-optimal guarantees when QuaRot and QuIP# exist?",
+    "TurboQuant can store rotation as random seed (O(d) bits) - why does Table 1 claim O(d^2) float storage?",
+    "The transfer-stability assumption is the linchpin. Can it be proved, or at least framed as a conjecture with proof sketch?",
+    "Has any microbenchmark been done with hadamard_cuda library to validate the claimed 100x speedup?",
+    "For sign-spikes ablation, why is D3 effect tiny and inconsistent? What does this say about robustness?",
+    "For block-diagonal at d=3072 (OpenAI embeddings), what block size (64 or 128) is recommended?",
+    "Why is learned rotation comparison only at one bit-width? At b=1, learned might help more",
+    "The paper says \"downstream tasks remain future work\" - what is the roadmap for KV cache and ANNS evaluation?"
+  ],
+  "Specific Suggestions for Improvement": [
+    "[Table 1, Page 3]: Correct novelty claims to acknowledge QuaRot and QuIP# prior work on Hadamard-based quantization",
+    "[Section 4.2 / Appendix Assumption 1]: Frame transfer-stability as a conjecture with discussion of proof approaches, or provide empirical evidence for the implied constant K_b",
+    "[Section 5 / Experiments]: Add CUDA FWHT microbenchmarks using hadamard_cuda library, even preliminary results",
+    "[Section 3 / Methods]: Add algorithm pseudocode or algorithm box in main text for reproducibility",
+    "[Section 4.4 / KS Test]: Clarify interpretation - high p-values with n=100k indicate low test power, not strong confirmation of Beta distribution",
+    "[Section 4.6 / Sign-spikes Ablation]: Discuss why D3 helps for k-sparse but not sign-spikes; consider alternative preconditioning designs",
+    "[Section 4.7 / Block-diagonal]: Add MSE comparison for d=3072 with block sizes 64 vs 128 vs zero-padding to 4096",
+    "[Section 4.8 / Learned Rotation]: Extend comparison to all bit-widths (b=1,2,3,4) and include hybrid (structured init + light fine-tuning)",
+    "[Section 4.5 / Inner Product]: Add dimension scaling analysis for QJL residual quantization",
+    "[Section 6 / Conclusion]: Add concrete roadmap for downstream task evaluation (KV cache, ANNS)"
+  ]
+}

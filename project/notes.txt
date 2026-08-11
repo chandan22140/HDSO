@@ -1,0 +1,121 @@
+HadamardQuant experiments (May 2026)
+
+Goal
+- Produce reproducible evidence for:
+  (1) Baseline distortion vs dense random rotations
+  (2) D3 necessity on worst-case/structured inputs
+  (3) Codebook transfer-stability (beta codebook vs empirical Lloyd–Max)
+
+Directory structure (required)
+- experiment.py  : run one experiment and write run_*/final_info.json
+- plot.py        : read all run_*/final_info.json and write Figure_1.png / Figure_2.png
+- run_*/         : individual results
+
+Planned runs (minimal, high-value)
+1) Baseline (average-case): input_mode=random_sphere
+   Compare dense vs hadamard_d1hd2hd3 vs hadamard_d1hd2h (no D3)
+   Sweep d in {64,128,256,512,1024} and b in {2,3,4}
+
+2) Worst-case stress test: input_mode=e1 (fixed x = e1)
+   Same sweep. This is the main D3 ablation.
+
+3) Transfer-stability: codebook_mode=both
+   Run on input_mode=e1 (stress) and input_mode=random_sphere (sanity).
+   Report (MSE_beta - MSE_empirical)/MSE_empirical per method.
+
+Example commands (run from this folder)
+- Baseline, d=128, b=3:
+  python experiment.py --out_dir run_1 --input_mode random_sphere --d 128 --b 3 \
+    --rotation_variants dense,hadamard_d1hd2hd3,hadamard_d1hd2h
+
+- Stress test (D3 necessity), d=128, b=3:
+  python experiment.py --out_dir run_2 --input_mode e1 --d 128 --b 3 \
+    --rotation_variants dense,hadamard_d1hd2hd3,hadamard_d1hd2h
+
+- Transfer ablation (beta vs empirical codebook), d=128, b=3:
+  python experiment.py --out_dir run_3 --input_mode e1 --d 128 --b 3 --codebook_mode both \
+    --rotation_variants dense,hadamard_d1hd2hd3,hadamard_d1hd2h
+
+- Non-power-of-2 example: d=3072, block Hadamard with 1024 blocks:
+  python experiment.py --out_dir run_4 --input_mode random_sphere --d 3072 --b 3 \
+    --nonpower2_mode block --block_size 1024 \
+    --rotation_variants hadamard_d1hd2hd3,hadamard_d1hd2h
+
+Plotting
+- After you have multiple runs:
+  python plot.py
+
+What to look for
+- Figure_1 (baseline random_sphere): hadamard_d1hd2hd3 should track dense closely.
+- Figure_2 (stress tests):
+  - KS vs Normal: hadamard_d1hd2hd3 should have smaller KS than hadamard_d1hd2h (no D3), especially as d grows.
+  - Transfer gap: (beta vs empirical) should shrink with d if transfer-stability is approximately true.
+
+Diagnostic log (May 1, 2026)
+- The initial stress test with input_mode=e1 was not sufficiently diagnostic for D3.
+- Reason: a one-hot vector is too degenerate; input-side sign randomization cannot meaningfully change its geometry, so it does not strongly separate D1 H D2 H from D1 H D2 H D3.
+- Better stress case: input_mode=k_sparse with k_sparse=4.
+- Observed on d=64, b=2:
+  - Dense beta MSE per coord: 1.794815e-03
+  - Hadamard D1 H D2 H D3 beta MSE per coord: 2.067384e-03
+  - Hadamard D1 H D2 H beta MSE per coord: 2.162587e-03
+  - The D3 variant is better than the no-D3 variant on beta codebook here, which is the intended direction.
+- Transfer-stability on the same k_sparse stress case:
+  - D3 variant empirical MSE per coord: 1.857580e-03 vs beta 2.067384e-03
+  - no-D3 empirical MSE per coord: 1.779941e-03 vs beta 2.162587e-03
+- Next steps:
+  1. Replace e1 stress plots with k_sparse and sign_spikes sweeps.
+  2. Sweep k in {1,2,4,8,16} to show the D3 gap grows with structure.
+  3. Treat e1 only as a sanity check, not as a primary ablation.
+
+Sweep update (k_sparse in {1,2,4,8,16})
+- Dense baseline stayed essentially unchanged across k, as expected for random-rotation reference.
+- The structured Hadamard gap widened sharply at higher k in the most informative cases.
+- Representative strongest separation at k=16, d=64, b=2:
+  - D1 H D2 H D3 beta MSE per coord: 1.822165e-03
+  - D1 H D2 H beta MSE per coord: 3.501124e-03
+  - This is the clearest evidence so far that D3 matters for structured inputs.
+- Transfer-stability is mixed rather than uniformly positive:
+  - For D1 H D2 H D3, empirical codebook slightly improved over beta at k=16 (1.796545e-03 vs 1.822165e-03).
+  - For no-D3, empirical codebook improved dramatically (1.599332e-03 vs 3.501124e-03), which means the beta-codebook transfer assumption is not robust on this structured family.
+- Interpretation:
+  - The D3 ablation is supported.
+  - The codebook transfer-stability assumption should remain explicit and empirical, not promoted as a theorem.
+  - The best paper framing is: D3 is necessary on structured inputs; transfer-stability is plausible in some regimes but fails or weakens under stronger structure.
+[2026-05-01T05:28:47] out=run_1 input=random_sphere d=64 b=3 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=beta
+[2026-05-01T05:40:10] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_1 input=random_sphere d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=beta
+[2026-05-01T05:40:28] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_2 input=e1 d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:44:55] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_3 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:51:28] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_k1 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:51:29] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_k2 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:51:31] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_k4 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:51:33] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_k8 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:51:34] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_k16 input=k_sparse d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:55:09] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_sg1 input=sign_spikes d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:55:11] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_sg2 input=sign_spikes d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:55:13] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_sg4 input=sign_spikes d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:55:15] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_sg8 input=sign_spikes d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+[2026-05-01T05:55:17] out=c:/Users/HP/Desktop/Projects/HDSO/project/run_sg16 input=sign_spikes d=64 b=2 variants=dense,hadamard_d1hd2hd3,hadamard_d1hd2h codebook=both
+
+Supplementary sweep interpretation (sign_spikes)
+- sign_spikes is a weaker ablation family than k_sparse for separating the D3 effect.
+- Representative strongest case at k=16, d=64, b=2:
+  - D1 H D2 H D3 beta MSE per coord: 1.793148e-03
+  - D1 H D2 H beta MSE per coord: 1.795791e-03
+  - The gap is tiny, so this family should not be used as the main evidence for D3.
+- Across smaller k values, the ordering is similarly close and sometimes inconsistent.
+- Transfer behavior is near-tied in most cases; empirical codebook and beta codebook are almost identical.
+- Paper framing:
+  - Use k_sparse as the main structured-input ablation.
+  - Mention sign_spikes only as a supplemental sanity check.
+
+Diagnostic summary (May 6, 2026)
+- The current output supports the broad story, but not every claim equally well.
+- Strongest signal: k_sparse is the right stress family. In the recorded k=16 case at d=64, b=2, D1 H D2 H D3 beats D1 H D2 H by a wide margin on beta codebook MSE (1.822165e-03 vs 3.501124e-03).
+- Weak signal: random_sphere mostly shows that Hadamard and dense are close, but it does not strongly separate D3 vs no-D3. That is expected and not a failure.
+- Weakest part of the setup: runtime comparisons are currently confounded by the pure-Python FWHT implementation, so the O(d log d) claim is not being validated by wall-clock time yet.
+- Another caution: transfer-stability is not uniformly true on structured inputs. For k_sparse, empirical codebooks can improve a lot over beta on no-D3 variants, so the paper should keep that assumption explicit and empirical rather than theorem-level.
+- Next best experiments:
+  1. Sweep k_sparse over multiple d values, not just d=64, to confirm the D3 effect scales with dimension.
+  2. Add a seed sweep for the k_sparse stress test so the D3 gap is not seed-specific.
+  3. Add a lightweight runtime benchmark that isolates only the rotation step, or move to a vectorized/CUDA FWHT before making runtime claims.

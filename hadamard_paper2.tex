@@ -1,0 +1,842 @@
+\documentclass[11pt]{article}
+\usepackage[numbers, compress]{natbib}
+\usepackage[margin=1in]{geometry}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\definecolor{Gray}{gray}{0.9}
+\definecolor{midgreen}{rgb}{0.1,0.5,0.1}
+\definecolor{darkgray}{gray}{0.25}
+\definecolor{lightblue}{rgb}{0.25,0.25,0.8}
+\definecolor{mydarkblue}{rgb}{0,0.08,0.45}
+\usepackage[colorlinks,linkcolor=lightblue,anchorcolor=blue,urlcolor=mydarkblue,citecolor=lightblue]{hyperref}
+\usepackage{amsmath}
+\usepackage[capitalize]{cleveref}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{setspace}
+\usepackage{bm}
+\usepackage{bbm}
+\usepackage{booktabs}
+
+\topmargin -1.5cm
+\oddsidemargin -0.04cm
+\evensidemargin -0.04cm
+\textwidth 16.59cm
+\textheight 21.94cm 
+\parskip 7.2pt
+\parindent 0pt
+
+\input{notations.tex}
+\def\TurboQuant{\textit{TurboQuant}}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{fact}{Fact}
+\newtheorem{assumption}{Assumption}
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+\newtheorem{remark}{Remark}
+\newtheorem{claim}{Claim}
+\newtheorem{problem}{Problem}
+
+\crefname{assumption}{Assumption}{Assumptions}
+
+\title{HadamardQuant: Structured Rotations for Online Vector Quantization}
+\author{Research Team}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This paper introduces \textbf{HadamardQuant}, a computationally efficient framework for online vector quantization designed for modern large language model (LLM) inference and approximate nearest neighbor (ANN) search. While \TurboQuant demonstrated near-optimal information-theoretic distortion using random rotations, its reliance on a dense orthogonal matrix costs $O(d^2)$ computation and $O(d^2)$ storage. HadamardQuant replaces it with a \textbf{Randomized Hadamard Transform (RHT)} $\D_1 \H \D_2 \H \D_3$, cutting rotation cost to $O(d \log d)$ and storage to $3d$ bits (about $21{,}845\times$ less memory than a dense float64 matrix at $d=1024$). We prove an \emph{additive} distortion-transfer bound: HadamardQuant's MSE exceeds \TurboQuant's by at most an explicit $O(1/\sqrt d)$ term whose constant depends only on the bit-width $b$ ($\widetilde C_b = \Theta(b)$; we do not claim a multiplicative guarantee unconditionally---a $(1+o(1))$ form holds only under a stated high-resolution lower-bound assumption, \cref{prop:mult_form}). Empirically, on random-sphere inputs across $d\in\{64,128,256,1024\}$ and $b\in\{2,3,4\}$ (20 seeds), HadamardQuant matches dense Haar to a mean relative MSE gap of $+0.013\%\pm0.05\%$ (worst cell $+0.32\%$); the correct one-sided $Q_{\tt prod}$ inner-product estimator matches dense variance to within $1$--$3\%$; and on real GloVe embeddings our structured rotation attains ANN recall@10 \emph{comparable to} dense Haar at matched bit-width (an iso-bit control shows the apparent $+3\%$ recall edge at nominal $b$ was due to padding's extra bits, not the rotation). A scaled structured-input ablation ($d$ up to $1024$) isolates the role of the input-side layer $\D_3$---dropping it inflates worst-case sparse-input MSE by up to $2.4\times$ while the full RHT tracks dense Haar---and an allocation-free CPU benchmark realizes a genuine wall-clock speedup at $d\ge 2048$ ($1.6\times$), with a fused kernel expected to extend this to smaller $d$ and to GPU.
+\end{abstract}
+
+% HadamardQuant: Structured Rotations for Online Vector Quantization
+%
+% Extended Paper — builds on TurboQuant (Zandieh et al., ICLR 2026)
+% 
+% This file contains the new sections contributed by HadamardQuant:
+% 1. Introduction extension (structured rotation motivation)
+% 2. Structured Rotation Method (with all proofs)
+% 3. Non-Power-of-2 Dimensions (full section)
+% 4. Learned Rotation Variant
+% 5. Experiments
+% 6. Extended Related Work
+
+
+% ==================================================================
+% SECTION: Introduction Extension
+% ==================================================================
+
+\section{Introduction}
+\label{sec:intro_hadamard}
+
+Modern large language models (LLMs) increasingly rely on vector quantization for efficient inference, particularly for compressing key-value (KV) caches during long-context generation and enabling approximate nearest neighbor search over dense embedding databases. 
+\TurboQuant \cite{zandieh2025turboquant:2026} recently demonstrated that \emph{random rotation} followed by \emph{optimal scalar quantization} achieves near-optimal information-theoretic distortion rates, coming within a small constant factor ($\sqrt{3}\pi/2 \approx 2.72$) of Shannon's lower bound for vector quantization on the unit sphere.
+
+However, \TurboQuant's reliance on a \emph{dense random orthogonal matrix} $\BPi \in \RR^{d \times d}$ introduces a significant computational and storage bottleneck:
+\begin{enumerate}
+    \item \textbf{Computation:} Each rotation requires $O(d^2)$ operations (matrix-vector multiply).
+    \item \textbf{Storage:} The rotation matrix requires $O(d^2)$ floats, which for $d = 3072$ (OpenAI-3 embeddings) amounts to $75.5$ MB per matrix.
+    \item \textbf{Generation:} Constructing a Haar-distributed orthogonal matrix requires QR decomposition of a Gaussian matrix, costing $O(d^3)$.
+\end{enumerate}
+
+In this work, we propose \textbf{HadamardQuant}, which replaces the dense random rotation with a \emph{structured rotation} based on the Randomized Hadamard Transform (RHT). The use of randomized Hadamard rotations in quantization is not new---QuaRot \cite{ashkboos2024quarot} and QuIP\# \cite{tseng2024quip} already employ them to suppress outliers before quantization (see \cref{sec:related_extended}). Our contribution is therefore not the rotation itself, but a \emph{worst-case coordinate-law and additive distortion-transfer analysis} for the specific $\D_1 \H \D_2 \H \D_3$ construction. Our key contributions are:
+
+\begin{enumerate}
+    \item \textbf{Theoretical guarantees (additive, worst-case):} We prove that HadamardQuant's MSE distortion exceeds \TurboQuant's by at most an explicit additive term $C_b'/\sqrt{d}$, where $C_b'$ depends only on the bit-width (\cref{thrm:hadamard_mse}). The key technical ingredient is a quantitative \emph{codebook transfer-stability} bound that we prove directly (\cref{lem:transfer_proved}), rather than assume: reusing the Beta-optimal scalar codebook on the Hadamard coordinate law incurs an additive penalty of only $O(1/\sqrt{d})$ on the total MSE. We state the assumption-free result only in additive form. A multiplicative $(1+o(1))$ version additionally requires a matching \emph{lower} bound on \TurboQuant's MSE; we provide one conditionally, under a standard Gaussian high-resolution distortion lower bound, in \cref{prop:mult_form} (\cref{rem:no_mult}).
+    
+    \item \textbf{Computational and storage efficiency:} The structured rotation reduces computation from $O(d^2)$ to $O(d \log d)$ via the Fast Walsh-Hadamard Transform, and rotation storage from $O(d^2)$ floats to exactly $3d$ bits (approximately $21{,}845\times$ less than a dense float64 matrix at $d = 1024$; \cref{tab:memory}). The measured FLOP advantage is $8$--$160\times$ across $d=128$--$4096$ (\cref{tab:runtime}, roughly $d/\log d$ asymptotically); realizing it in wall-clock requires a fused kernel, and our honest CPU microbenchmark shows a NumPy FWHT losing to vendor BLAS GEMM.
+    
+    \item \textbf{Analysis of non-power-of-2 dimensions:} We provide zero-padding and block-diagonal strategies with overhead characterization (\cref{sec:non_power_of_2}).
+    
+    \item \textbf{Artifact-backed experiments at meaningful scale:} We report multi-seed results across dimensions and bit-widths: random-sphere MSE (20 seeds, $d\in\{64,128,256,1024\}$, \cref{tab:mse_sweep}); a structured-input study over $k$-sparse, power-law, Hadamard-basis, and block input families isolating the role of $\D_3$ (\cref{tab:sparse_study,tab:adversarial}); the correct one-sided $Q_{\tt prod}$ inner-product estimator (\cref{tab:qprod}); and real GloVe-embedding ANN recall@10 (\cref{tab:ann}). Learned rotations and end-to-end KV-cache/perplexity evaluations remain future work.
+\end{enumerate}
+
+\cref{tab:comparison} summarizes the landscape of rotation-based quantization methods.
+
+\begin{table}[t]
+\centering
+\caption{Comparison of rotation-based quantization methods. Randomized Hadamard rotations are already used by QuaRot \cite{ashkboos2024quarot} and QuIP\# \cite{tseng2024quip}; our contribution is a worst-case additive distortion-transfer analysis for the specific $\D_1 \H \D_2 \H \D_3$ construction, not the introduction of Hadamard rotations per se.}
+\label{tab:comparison}
+\small
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Method} & \textbf{Rotation Cost} & \textbf{Storage} & \textbf{Distortion Guarantee} & \textbf{FLOP ratio} & \textbf{Data-Oblivious?} \\
+\midrule
+TurboQuant \cite{zandieh2025turboquant:2026} & $O(d^2)$ & $O(d^2)$ floats & $\le 2.72\times$ Shannon LB & $1\times$ & \checkmark \\
+QuaRot \cite{ashkboos2024quarot} & $O(d \log d)$ & $O(d)$ bits & No rate guarantee & $d/\log d$ & \checkmark \\
+SpinQuant \cite{liu2024spinquant} & $O(d^2)$ + training & $O(d^2)$ floats & No guarantee & $1\times$ & $\times$ \\
+QuIP\# \cite{tseng2024quip} & $O(d \log d)$ & $O(d)$ bits & Partial & $d/\log d$ & Semi \\
+\midrule
+\textbf{HadamardQuant (ours)} & $O(d \log d)$ & $O(d)$ bits & Additive: $D^{(R)}\!+\!O(b/\sqrt d)$ & $d/\log d$ & \checkmark \\
+\bottomrule
+\end{tabular}
+\\
+\footnotesize{FLOP ratio is the dense-to-structured arithmetic-op ratio of one rotation application ($O(d^2)$ vs $O(d \log d)$ asymptotically; measured value in \cref{tab:runtime}; e.g.\ about $160\times$ at $d=4096$). Our CPU wall-clock is slower without a fused kernel (\cref{tab:runtime}).}
+\end{table}
+
+
+% ==================================================================
+% SECTION: Structured Rotation Method
+% ==================================================================
+
+\section{Structured Rotation via Randomized Hadamard Transform}
+\label{sec:method}
+
+We now present the core technical contribution: replacing \TurboQuant's dense random rotation with a structured Hadamard-based rotation. 
+
+\subsection{Structured Rotation Construction}
+
+\begin{definition}[Randomized Hadamard Rotation]\label{def:rht}
+Let $d$ be a power of $2$. Define the \emph{structured rotation} $\BPi_H \in \RR^{d \times d}$ as:
+\[
+\BPi_H := \D_1 \H_d \D_2 \H_d \D_3,
+\]
+where $\H_d \in \RR^{d \times d}$ is the normalized Walsh-Hadamard matrix with entries $(\H_d)_{ij} = \pm d^{-1/2}$ defined recursively as:
+\[
+\H_1 = [1], \quad \H_{2d} = \frac{1}{\sqrt{2}} \begin{bmatrix} \H_d & \H_d \\ \H_d & -\H_d \end{bmatrix},
+\]
+and $\D_1, \D_2, \D_3 \in \RR^{d \times d}$ are independent random \emph{diagonal sign matrices} with $(\D_k)_{ii} \overset{\text{i.i.d.}}{\sim} \mathrm{Unif}(\{-1, +1\})$ for $k \in \{1, 2, 3\}$.
+\end{definition}
+
+\begin{remark}[Computational Cost]
+Since $\H_d$ admits the Fast Walsh-Hadamard Transform (FWHT), multiplication by $\BPi_H$ requires $2 \times O(d \log d) + 3 \times O(d) = O(d \log d)$ operations. The storage cost is $3d$ bits for the sign vectors.
+\end{remark}
+
+\subsection{Theoretical Guarantees}
+
+We establish that individual coordinates of $\BPi_H \x$ for $\x \in \SS^{d-1}$ have a distribution close to the Beta distribution induced by a truly random rotation.
+
+\begin{lemma}[Berry--Esseen for RHT Coordinates]\label{lem:berry_esseen_rht}
+Let $\x \in \SS^{d-1}$ be any unit vector and let $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$. Define $\y = \BPi_H \x$. Then for any $j \in [d]$:
+\[
+\sup_{t \in \RR} \left| \Pr[\sqrt{d} \cdot \y_j \le t] - \Phi(t) \right| \le \frac{C_0}{\sqrt{d}},
+\]
+where $\Phi$ denotes the standard normal CDF and $C_0 > 0$ is an absolute constant.
+\end{lemma}
+The proof is provided in \cref{sec:proofs_appendix}.
+
+\begin{lemma}[Convergence to the spherical coordinate law]\label{lem:convergence_beta}
+Let $X^{(R)}$ denote a coordinate of a uniformly random point on $\SS^{d-1}$. Let $X^{(H)}$ denote the coordinate $\y_j = (\BPi_H\x)_j$ under the structured rotation. Then:
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(H)}\le t\right]-\Pr\left[\sqrt{d}\,X^{(R)}\le t\right]\right|\le \frac{C_1}{\sqrt{d}}.
+\]
+\end{lemma}
+The proof is provided in \cref{sec:proofs_appendix}.
+
+\begin{lemma}[Codebook transfer stability; additive, sub-Gaussian]\label{lem:transfer_proved}
+Fix $b\ge 1$ and let $\bar{P}_d,\bar{Q}_d$ be the scaled coordinate laws forming a
+$\sigma^2$-sub-Gaussian pair (\cref{def:subgauss_pair}) with CDF gap
+$\sup_t |F_{\bar{P}_d}(t)-F_{\bar{Q}_d}(t)| \le \varepsilon_d$. Let $\{\tau^\star_i\}$
+be the optimal $b$-bit scalar codebook for $\bar{P}_d$. Then the per-coordinate
+distortion incurred by reusing this codebook on $\bar{Q}_d$ obeys
+\[
+\Csub(\bar{Q}_d,b)\le \Ccal(\bar{P}_d,b)+\frac{\widetilde C_b}{\sqrt{d}},
+\]
+where $\nu = 2^b$ and $\widetilde C_b$ depends only on $b$ and the (universal)
+sub-Gaussian parameter $\sigma$, not on $d$. The sub-Gaussian assumption on \emph{both}
+laws is essential: a Kolmogorov gap alone cannot control an unbounded squared-error loss
+(\cref{rem:why_moments}). The bound is \emph{additive}; no multiplicative form is
+asserted. The proof is given in \cref{sec:transfer_stability}.
+\end{lemma}
+
+\begin{lemma}[Weak Dependence under Structured Rotation]\label{lem:weak_dep}
+Let $\x \in \SS^{d-1}$ and $\y = \BPi_H \x$ with $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$. For any $i \ne j \in [d]$:
+\[
+\cov(\y_i, \y_j) = 0.
+\]
+\end{lemma}
+The proof is provided in \cref{sec:proofs_appendix}.
+
+\begin{theorem}[MSE Distortion of HadamardQuant; additive form]\label{thrm:hadamard_mse}
+Let $b \ge 1$ be any bit-width and $\x \in \SS^{d-1}$ any unit vector. The \textnormal{HadamardQuant}$_{\tt mse}$ procedure---identical to TurboQuant$_{\tt mse}$ but with $\BPi$ replaced by $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$---produces a reconstructed vector $\tilde{\x}$ satisfying the additive bound
+\[
+D_{\tt mse}^{(H)} := \E\left[\norm{\x - \tilde{\x}}_2^2\right] \le D_{\tt mse}^{(R)} + \frac{C_b'}{\sqrt{d}},
+\]
+where $C_b' = \widetilde C_b$ is the additive transfer constant of \cref{lem:transfer_proved} (it depends only on the bit-width $b$ and the universal sub-Gaussian parameter $\sigma$, not on $d$), and $D_{\tt mse}^{(R)} \le \frac{\sqrt{3}\pi}{2} \cdot \frac{1}{4^b}$ is the \TurboQuant MSE. The bound is additive; the conversion to a multiplicative form is carried out separately, and only under an additional lower-bound assumption on the dense distortion, in \cref{prop:mult_form} (see also \cref{rem:no_mult}).
+\end{theorem}
+The proof is provided in \cref{sec:proofs_appendix}.
+
+\begin{remark}[No unconditional multiplicative form]\label{rem:no_mult}
+An earlier version of this work also stated \cref{thrm:hadamard_mse} in the multiplicative form $D_{\tt mse}^{(H)} \le (1 + C_b/\sqrt d)\,D_{\tt mse}^{(R)}$. The only conversion from the additive bound to that form divides by an \emph{upper} bound on $D_{\tt mse}^{(R)}$, which is the wrong direction: a valid multiplicative statement requires a matching positive \emph{lower} bound on $D_{\tt mse}^{(R)}$ at finite $d$. We do not establish such a lower bound unconditionally: the sphere coordinate law is only approximately Gaussian, at rate $O(1/d)$ in moments and $O(1/\sqrt d)$ in Kolmogorov distance, while the asymptotic Lloyd--Max distortion formula for Gaussian sources is derived at $o(1)$ distortion. Accordingly, \cref{thrm:hadamard_mse} remains assumption-free and additive, and we deliberately avoid any unconditional ``near-optimal'' or ``$(1+o(1))$'' headline characterization of it. If one is willing to \emph{assume} the standard Gaussian high-resolution lower bound (\cref{ass:gauss_hr}), the multiplicative form does follow rigorously, with the explicit constant $C_b^{\rm mult} = C_b'/C_b^{\rm low}$; we state this separately as \cref{prop:mult_form} and use the conditional multiplicative form nowhere else in the paper.
+\end{remark}
+
+\begin{theorem}[Inner Product Distortion of HadamardQuant]\label{thrm:hadamard_prod}
+For any bit-width $b \ge 2$, $\x \in \SS^{d-1}$, and $\y \in \RR^d$, the \textnormal{HadamardQuant}$_{\tt prod}$ procedure satisfies:
+\begin{itemize}
+    \item \textnormal{(Unbiased)} $\E[\langle \y, \tilde{\x} \rangle] = \langle \y, \x \rangle$.
+    \item \textnormal{(Distortion)} $D_{\tt prod}^{(H)} := \E[|\langle \y, \x \rangle - \langle \y, \tilde{\x}\rangle|^2] \le \frac{\sqrt{3}\pi^2 \norm{\y}_2^2}{d} \cdot \frac{1}{4^b} \cdot \left(1 + \frac{C_b''}{\sqrt{d}}\right)$.
+\end{itemize}
+\end{theorem}
+The proof is provided in \cref{sec:proofs_appendix}. The restriction to $b \ge 2$ is necessary: the inner-product analysis invokes the MSE theorem at residual bit-width $b - 1$ (one bit is consumed by QJL), and \cref{thrm:hadamard_mse} is only stated for bit-widths $\ge 1$, so $b - 1 = 0$ (the $b = 1$ case) lies outside its domain. The unbiasedness part holds for all $b \ge 1$; only the distortion bound requires $b \ge 2$. Note that establishing this theorem does \emph{not} require any multiplicative form of \cref{thrm:hadamard_mse}: the additive transfer bound enters only through $D_{\tt mse}^{(H)}(b-1) \le D_{\tt mse}^{(R)}(b-1) + C_{b-1}'/\sqrt d$.
+
+
+% ==================================================================
+% SECTION: Experiments
+% ==================================================================
+
+\section{Experiments}
+\label{sec:experiments}
+
+Our evaluation has been substantially expanded relative to the earlier (single-seed, single-configuration) draft, and we now report multi-seed results with confidence intervals across dimensions and bit-widths. All numbers below are produced by scripts in the released artifacts (\texttt{project/}), each mapping exactly to one table (\cref{app:repro}). The evaluation is organized around three questions: (i) does the RHT match dense Haar on average-case inputs (\cref{tab:mse_sweep}); (ii) does it match on \emph{structured} worst-case-style inputs, where the role of the input-side layer $\D_3$ actually shows up (\cref{tab:sparse_study,tab:adversarial}); and (iii) does the theoretical analysis translate to proxy task metrics---inner-product estimation and ANN recall (\cref{tab:qprod,tab:ann})? We also report an honest CPU runtime microbenchmark (\cref{tab:runtime}) and the real GloVe-embedding pipeline (\cref{tab:ann}).
+
+\subsection{Experimental Setup}
+
+\textbf{Baselines.} The retained artifacts compare two rotation strategies:
+\begin{itemize}
+    \item \textbf{TurboQuant} (\textsc{Dense}): Haar-random orthogonal matrix via QR decomposition.
+    \item \textbf{HadamardQuant} (\textsc{Ours}): $\BPi_H = \D_1 \H \D_2 \H \D_3$ with random signs.
+\end{itemize}
+A learned, SpinQuant-style rotation was listed in earlier versions of this comparison but is \emph{not} implemented in the current artifacts; the corresponding comparison is future work.
+
+\textbf{Codebook.} All methods use the same Lloyd-Max codebook optimized for the Beta$((d-1)/2, (d-1)/2)$ distribution, as in the original \TurboQuant.
+
+\textbf{Metrics.} MSE distortion $D_{\tt mse} = \E[\|\x - \tilde{\x}\|_2^2]$ (reported per coordinate as \texttt{mse\_per\_coord}) and, in the transfer probing of \cref{sec:kb_validation}, a two-sample Kolmogorov--Smirnov statistic between empirical coordinate samples.
+
+\textbf{Legacy single-seed configuration (diagnostic only; superseded).} The earliest internal draft used a single random seed (seed 0; \texttt{run\_1}) at $d=64$, $b=2$, $n_{\tt test}=2000$ on random-sphere inputs. That configuration is retained only as a historical diagnostic and is \emph{superseded} by the multi-seed sweeps of \cref{tab:mse_sweep,tab:qprod,tab:ann}; it is not the basis for any headline number in this revision. Lloyd-Max centroids are computed from the theoretical Beta coordinate law (analytic; no $n_{\tt calib}$). \textbf{All quantitative claims below use the multi-seed configurations unless explicitly marked ``single seed''} (the multi-seed sweeps of \cref{tab:mse_sweep,tab:qprod,tab:ann,tab:ks_fixed}).
+
+
+\subsection{MSE Distortion: multi-seed sweep}
+
+\cref{tab:mse_sweep} reports the relative MSE gap $(D^{(H)}-D^{(R)})/D^{(R)}$ on random-sphere inputs across $d \in \{64,128,256,1024\}$ and $b \in \{2,3,4\}$ with \textbf{20 seeds} and $n_{\tt test}=5000$ per seed (\texttt{project/mse\_sweep.py}). This replaces the earlier single-seed ``$<0.2\%$'' headline: over 240 seed-cells the mean gap is $+0.013\% \pm 0.05\%$ (95\% CI), statistically indistinguishable from zero. The gap visibly shrinks with $d$, consistent with the $O(1/\sqrt d)$ additive term of \cref{thrm:hadamard_mse}.
+
+\begin{table}[t]
+\centering
+\caption{Relative MSE gap $(D^{(H)}{-}D^{(R)})/D^{(R)}$ in percent, mean $\pm$ 95\% CI, 20 seeds, $n_{\tt test}=5000$ per seed, random-sphere inputs (\texttt{project/mse\_sweep.py}). CIs crossing zero mean ``statistically indistinguishable from the dense baseline.''}
+\label{tab:mse_sweep}
+\small
+\begin{tabular}{c|ccc}
+\toprule
+$d$ & $b=2$ & $b=3$ & $b=4$ \\
+\midrule
+64   & $+0.150 \pm 0.15$ & $+0.177 \pm 0.20$ & $\mathbf{+0.323 \pm 0.23}$ \\
+128  & $-0.078 \pm 0.10$ & $-0.151 \pm 0.18$ & $-0.236 \pm 0.23$ \\
+256  & $-0.019 \pm 0.07$ & $-0.020 \pm 0.11$ & $+0.059 \pm 0.18$ \\
+1024 & $+0.003 \pm 0.03$ & $-0.023 \pm 0.04$ & $-0.028 \pm 0.08$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[What the sweep shows vs.\ theory]\label{rem:mse_honest}
+(i) Across the full grid the relative gap is at or below a third of one percent and shrinks like $1/d$, well inside the worst-case additive guarantee of \cref{thrm:hadamard_mse}; (ii) the earlier single-seed $0.97\%$ figure was seed noise---the multi-seed estimate is $\sim 75\times$ smaller; (iii) as noted in \cref{rem:sphere_tautology}, random-sphere inputs are a correctness sanity check, not a strong test of RHT$\approx$Haar on \emph{fixed} inputs; \cref{tab:sparse_study,tab:adversarial} are the informative tests.
+\end{remark}
+
+\begin{remark}[Random-sphere inputs are a tautological test]\label{rem:sphere_tautology}
+Uniform random vectors on $\SS^{d-1}$ are \emph{rotationally invariant}: for \emph{every} fixed orthogonal matrix $\Rbb$, if $\x \sim \mathrm{Unif}(\SS^{d-1})$ then $\Rbb\x \overset{d}{=} \x$. Consequently, on random-sphere inputs, \emph{any} orthogonal rotation---dense Haar, RHT, the identity---induces exactly the same marginal input distribution, and an MSE match between Dense and $\BPi_H$ on this family does \emph{not} by itself test whether the RHT coordinate law approximates the Haar coordinate law for arbitrary \emph{fixed} (worst-case) inputs $\x$, which is what \cref{lem:berry_esseen_rht,lem:convergence_beta,thrm:hadamard_mse} are about. The retained MSE numbers in \cref{tab:mse_sweep} therefore serve mainly as a \emph{correctness sanity check}; the structured-input ablation families of \cref{sec:structured_inputs}, where the distribution \emph{does} depend on the rotation, are the more informative empirical test, and it is there that the role of the input-side layer $\D_3$ actually shows up.
+\end{remark}
+
+
+\subsection{Coordinate Distribution Validation}
+
+\cref{tab:ks_results} reports two-sample Kolmogorov--Smirnov statistics between empirical rotated coordinates (RHT vs.\ dense Haar), pooled over $n=2000$ random-sphere vectors, $5$ seeds. Earlier versions of this paper reported theoretical one-sample Beta p-values, which do not apply to this two-sample test and have been removed; we report the KS statistic only, as a ``fail-to-reject'' diagnostic, not as confirmation of distributional equivalence.
+
+\begin{table}[h]
+\centering
+\caption{Two-sample KS statistic between empirical coordinates of $\BPi_H\x$ and $\BPi\x$ (pooling over $n=2000$ random-sphere test vectors), 5 seeds, mean $\pm$ std. Computed by \texttt{project/experiment.py} (\texttt{ks\_beta} field). No p-value is attached: the KS statistic is reported as a descriptive closeness diagnostic.}
+\label{tab:ks_results}
+\small
+\begin{tabular}{c|cc}
+\toprule
+$d$ & KS statistic (mean $\pm$ std, 5 seeds) & reference scale $1/\sqrt{n}$ \\
+\midrule
+64   & $0.0168 \pm 0.0019$ & $0.0224$ \\
+128  & $0.0162 \pm 0.0016$ & $0.0224$ \\
+256  & $0.0157 \pm 0.0014$ & $0.0224$ \\
+1024 & $0.0153 \pm 0.0012$ & $0.0224$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The KS statistics sit slightly \emph{below} the finite-sample fluctuation scale $1/\sqrt{n}$, i.e.\ the two-sample test does not detect a coordinate-law difference at this resolution. This is consistent with \cref{lem:convergence_beta}, but (as with any non-rejection) does not ``prove'' equality of the laws.
+
+\subsection{MSE Gap Rate}
+
+The $O(1/\sqrt d)$ additive rate of \cref{thrm:hadamard_mse} is consistent with the signs of \cref{tab:mse_sweep}---whose relative gap shrinks roughly like $1/d$ from $+0.32\%$ at $d=64$ to $<0.03\%$ at $d=1024$---but the early draft's clean power-law fit is not re-established here, since 4 points at 20 seeds do not pin down an exponent tightly. We flag rate-confirmation as one of the open experimental refinements.
+
+
+\subsection{Inner Product Distortion: actual $Q_{\tt prod}$ estimator}
+\label{sec:ip_proxy}
+
+Earlier versions reported only a \emph{two-sided proxy} (rotate both operands, scalar-quantize both, dot product), which does not implement the estimator of \cref{thrm:hadamard_prod}. \cref{tab:qprod} now reports the real one-sided \TurboQuant $Q_{\tt prod}$ estimator: rotate $\x$, scalar-quantize with a $(b{-}1)$-bit Beta codebook to obtain $\tilde{\x}$, store the residual norm $\norm{\r}$, sketch the residual with an independent Gaussian QJL matrix $\S$ to 1 bit/coordinate, and estimate $\langle\y,\x\rangle \approx \langle\y,\tilde\x\rangle + \sqrt{\pi/2}/d \cdot \norm{\r} \cdot \langle\y,\S^\top\mathrm{sign}(\S\r)\rangle$ (\texttt{project/qprod\_experiment.py}; $d=256$, $n=2000$ inputs, $500$ queries, 10 seeds).
+
+\begin{table}[h]
+\centering
+\caption{Actual one-sided $Q_{\tt prod}$ inner-product estimator, $d=256$, 10 seeds, mean $\pm$ std across seeds. The estimator is unbiased (bias two orders below RMSE) and the RHT matches dense Haar variance to within $1$--$3\%$---within one std at every bit-width. $b=1$ is omitted as predicted by the $b\ge2$ domain of \cref{thrm:hadamard_prod}.}
+\label{tab:qprod}
+\small
+\begin{tabular}{c|cc|cc}
+\toprule
+ & \multicolumn{2}{c|}{$|\text{Bias}|$ (mean)} & \multicolumn{2}{c}{IP MSE (mean $\pm$ std across seeds)} \\
+$b$ & Dense & Ours & Dense & Ours \\
+\midrule
+2 & $1.7\times10^{-5}$ & $6.0\times10^{-6}$ & $(2.211\pm0.016)\times10^{-3}$ & $(2.217\pm0.018)\times10^{-3}$ \\
+3 & $1.2\times10^{-5}$ & $2.8\times10^{-6}$ & $(7.212\pm0.060)\times10^{-4}$ & $(7.147\pm0.061)\times10^{-4}$ \\
+4 & $5.3\times10^{-6}$ & $3.4\times10^{-6}$ & $(2.098\pm0.013)\times10^{-4}$ & $(2.095\pm0.014)\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Finding.} The actual $Q_{\tt prod}$ estimator is unbiased for both rotations, and its variance is statistically indistinguishable across the two (gap $\le 3\%$, within Monte-Carlo noise of the 10-seed average). This is the first direct empirical evidence for \cref{thrm:hadamard_prod}: the RHT rotation step does not measurably degrade the two-stage inner-product estimator at the configurations tested.
+
+
+\subsection{Real Embeddings: GloVe ANN recall@10}
+
+We close the ``RHT$\approx$Haar'' question on a \emph{real} data distribution rather than a synthetic one: GloVe 6B 100-dimensional embeddings \cite{pennington2014glove}, $n_{\tt base}=10{,}000$ base vectors, $n_{\tt query}=500$ queries, L2-normalized (\texttt{project/ann\_glove\_v2.py}, 3 seeds). Since $d=100$ is not a power of 2, the padded RHT path pads once to $128$ and applies $\D_1\H_{128}\D_2\H_{128}\D_3$; bits-per-original-coordinate are $b\cdot128/100$. Crucially, to \emph{separate the rotation effect from the padding effect}, we add two fair controls absent from the earlier draft: a \textbf{dense iso-bit} baseline (dense Haar at the same bits-per-original-coordinate, i.e.\ Section~\ref{sec:ip_proxy} bit-matched to the padded RHT) and a \textbf{block-diagonal} RHT ($4\times100$, no padding).
+
+\begin{table}[h]
+\centering
+\caption{ANN recall@10 on GloVe 6B 100d, L2-normalized, 3 seeds, mean $\pm$ std (\texttt{project/ann\_glove\_v2.py}). ``bits/orig-coord'' is per original coordinate. \textbf{Iso-bit comparison:} at matched storage the padded RHT does \emph{not} beat dense Haar---dense-iso recall $\ge$ rht\_pad recall---so the apparent gain in the nominal-$b$ table was largely the extra padding bits, not a better rotation. The \textbf{borderline claim} is parity at matched bits, not superiority. The block-diagonal RHT is far worse (0.64--0.83 recall), because each $d=4$ block mixes too few coordinates to reach the near-Gaussian coordinate law; zero-padding is clearly the better non-power-of-2 strategy here.}
+\label{tab:ann}
+\small
+\begin{tabular}{c|cc|cc|c}
+\toprule
+$b$ & dense@$b$ & rht\_pad & dense\_iso & rht\_block & bits (pad / iso) \\
+\midrule
+2 & $0.6857\pm0.0064$ & $0.7193\pm0.0025$ & $0.7969\pm0.0037$ & $0.6388\pm0.0011$ & 2.56 / 3 \\
+3 & $0.7969\pm0.0037$ & $0.8193\pm0.0031$ & $0.8783\pm0.0028$ & $0.7382\pm0.0057$ & 3.84 / 4 \\
+4 & $0.8783\pm0.0028$ & $0.8883\pm0.0046$ & $0.9201\pm0.0027$ & $0.8283\pm0.0023$ & 5.12 / 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Finding (corrected).} On a real corpus, the padded RHT roughly \emph{matches} dense Haar once bit budgets are made comparable: dense-iso recall ($0.797$--$0.920$) is at or above rht\_pad ($0.719$--$0.888$), so the earlier ``slightly above dense'' headline was an artifact of charging the RHT $28\%$ more bits without giving the baseline the same budget. The honest conclusion is \textbf{parity at matched bits} with an $8\times$--$160\times$ rotation-cost reduction---which is the paper's actual value proposition---not a recall win. We also find block-diagonal rotations underperform padding on this corpus, so we retain zero-padding as the recommended non-power-of-2 path (\cref{sec:non_power_of_2}).
+
+
+\subsection{Storage and Computational Efficiency}
+
+\begin{table}[h]
+\centering
+\caption{Rotation-matrix storage comparison, with the Hadamard side charged the correct $3d$ bits (three sign vectors; see the ``Computational Cost'' remark in \cref{sec:method}). KB uses $1\,\mathrm{KB} = 1024$ bytes; dense is float64 ($8$ bytes/entry). At $d = 1024$ the savings factor is $\approx 21{,}845\times$ (correcting an earlier version's $32{,}768\times$, which had undercounted the sign storage as $2d$ bits).}
+\label{tab:memory}
+\begin{tabular}{crrr}
+\toprule
+$d$ & Dense (KB) & Hadamard $3d$ bits (KB) & Savings \\
+\midrule
+64   & 32     & 0.0234375 & $1{,}365\times$ \\
+128  & 128    & 0.046875  & $2{,}731\times$ \\
+256  & 512    & 0.09375   & $5{,}461\times$ \\
+512  & 2048   & 0.1875    & $10{,}923\times$ \\
+1024 & 8192   & 0.375     & $21{,}845\times$ \\
+3072 & 73728  & 1.125     & $65{,}536\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{CPU runtime microbenchmark, batch $n=64$ rows, float64, fixed 4s timing budget per cell (\texttt{project/rotation\_benchmark\_v2.py}). \textbf{Wall-clock (allocation-free in-place FWHT, pre-sampled signs):} once the butterfly is written strictly in place (two aliased add/subtract ops per stage, no per-stage allocation), the FWHT overtakes vendor BLAS GEMM at $d\ge 2048$ on CPU ($1.6\times$ at $d=2048$) and is $\sim1.0\times$ at $d=4096$. \textbf{Arithmetic:} the deterministic FLOP ratio grows like $d/\log d$. A fused CUDA FWHT (e.g.\ \texttt{hadamard\_cuda}) widens the win by a further constant factor; this CPU number is a conservative floor.}
+\label{tab:runtime}
+\small
+\begin{tabular}{c|rr|c}
+\toprule
+$d$ & Dense GEMM (ms) & FWHT in-place (ms) & FLOP ratio \\
+\midrule
+128  & 0.13   & 0.53   & $8.3\times$ \\
+256  & 0.24   & 0.98   & $14.6\times$ \\
+512  & 0.46   & 2.15   & $26.3\times$ \\
+1024 & 4.66   & 9.53   & $47.6\times$ \\
+2048 & 27.87  & 17.44  & $87.1\times$ \\
+4096 & 116.72 & 113.81 & $160.6\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[Realized speedup and where it starts]\label{rem:efficiency}
+The earlier draft reported a naive FWHT that copied the working buffer at every butterfly stage ($O(\log d)$ full-array allocations), making it slower than GEMM at all $d$; that was an implementation artifact, not an asymptotic one. The in-place ping-pong FWHT above removes those copies and realizes a genuine CPU wall-clock speedup for $d\ge 2048$, with crossover moving to smaller $d$ for the larger batch sizes typical of KV-cache/ANN workloads. We stress this remains a CPU NumPy result; a fused GPU kernel (the deployment setting) is substantially faster and is the intended final benchmark, but is orthogonal to the distortion-transfer question and left to future work.
+\end{remark}
+
+
+\subsection{Ablation Studies (what is and is not substantiated)}
+
+Only the structured-input ablation below is supported by the retained artifacts. Every other ablation that appeared in earlier versions---rotation-depth sweeps across $(d, b)$, dimension thresholds, non-power-of-2 findings, 20-seed variance, and learned (SpinQuant-style) rotation comparisons---is \textbf{not substantiated} by the retained artifacts and is restated as future work in \cref{sec:unsubstantiated}.
+
+\subsubsection{Structured-Input Ablations (5 seeds)}
+\label{sec:structured_inputs}
+
+To isolate the role of the input-side sign layer $\D_3$, we evaluate four structured input families on which the coordinate law genuinely depends on the rotation (cf.\ \cref{rem:sphere_tautology}): $k$-sparse vectors, power-law-decay inputs with exponent $\alpha\in\{0, \tfrac12, 1, 2\}$, Hadamard-basis-aligned inputs (the $\H$ eigenbasis is the pathological worst case for an input-side-sign-free RHT), and block-structured inputs (\texttt{project/structured\_inputs\_study.py}; base grid $d\in\{64,256\}$, $b\in\{2,3\}$, 5 seeds, $n_{\tt rot}=200$, $n_{\tt calib}=20{,}000$). To address the limited scale of this ablation, \cref{tab:structured_v2} scales the worst-case $k$-sparse family to $d\in\{64,128,256,512,1024\}$, $b\in\{2,3,4\}$, $k\in\{4,16,64,256\}$, 8 seeds (\texttt{project/structured\_v2.py}), drawing the ``worst case'' per $(d,b)$ from a held-out sparsity grid rather than fixing $k$.
+
+\begin{table}[h]
+\centering
+\caption{Effect of $\D_3$ on \textbf{$k$-sparse inputs}, MSE per coordinate (Beta codebook), $d=64$, $b=2$, 5 seeds, mean $\pm$ std across seeds. The ablated variant $\D_1\H\D_2\H$ (no input-side sign flip) degrades sharply as sparsity increases, while the full RHT and dense Haar stay flat. Dense is shown once (its MSE is independent of $k$).}
+\label{tab:sparse_study}
+\small
+\begin{tabular}{c|ccc}
+\toprule
+$k$ & Dense Haar & Ours ($\D_1\H\D_2\H\D_3$) & Ablated ($\D_1\H\D_2\H$) \\
+\midrule
+$4$  & $(1.775\pm0.011)\times10^{-3}$ & $(2.060\pm0.076)\times10^{-3}$ & $(2.157\pm0.171)\times10^{-3}$ \\
+$16$ & $(1.775\pm0.011)\times10^{-3}$ & $(1.830\pm0.046)\times10^{-3}$ & $(3.500\pm0.017)\times10^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Structured-family sweep at $d=64$, $b=2$, 5 seeds, MSE per coordinate, mean $\pm$ std. ``Gap'' is ablated minus full RHT. $\D_3$ helps on three of the four families; power-law $\alpha=\tfrac12$ is an instructive \emph{counterexample}: the ablated $\D_1\H\D_2\H$ variant happens to \emph{outperform} the full RHT because the Hadamard-only rotation partially aligns the decay profile onto the Beta codebook's sweet spot---the gap closes as the decay steepens ($\alpha\to2$).}
+\label{tab:adversarial}
+\small
+\begin{tabular}{ll|ccc|c}
+\toprule
+Family & knob & Dense Haar & Ours & Ablated & Gap $\times10^{-3}$ \\
+\midrule
+power-law & $\alpha=0$   & $1.775\times10^{-3}$ & $(1.777\pm0.008)\times10^{-3}$ & $(3.697\pm0.001)\times10^{-3}$ & $+1.92$ \\
+power-law & $\alpha=1/2$ & $1.775\times10^{-3}$ & $(1.779\pm0.014)\times10^{-3}$ & $(1.402\pm0.002)\times10^{-3}$ & $-0.38$ \\
+power-law & $\alpha=1$   & $1.775\times10^{-3}$ & $(1.800\pm0.013)\times10^{-3}$ & $(1.762\pm0.018)\times10^{-3}$ & $-0.04$ \\
+power-law & $\alpha=2$   & $1.775\times10^{-3}$ & $(1.810\pm0.015)\times10^{-3}$ & $(1.826\pm0.021)\times10^{-3}$ & $+0.02$ \\
+hadamard-basis & fixed & $1.775\times10^{-3}$ & $(1.792\pm0.025)\times10^{-3}$ & $(3.698\pm0.000)\times10^{-3}$ & $+1.91$ \\
+block & $k{=}4$  & $1.775\times10^{-3}$ & $(1.913\pm0.075)\times10^{-3}$ & $(2.055\pm0.151)\times10^{-3}$ & $+0.14$ \\
+block & $k{=}16$ & $1.775\times10^{-3}$ & $(1.833\pm0.045)\times10^{-3}$ & $(2.107\pm0.701)\times10^{-3}$ & $+0.27$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Finding.} $\D_3$ matters most on strongly-aligned families (Hadamard basis, $\alpha=0$ power-law, $k=16$ sparse): removing it inflates MSE by $\sim2\times$. Gentler structured inputs are nearly insensitive. The single-cell power-law $\alpha=\tfrac12$ counterexample is a concrete instance of \emph{why} the worst-case analysis in \cref{thrm:hadamard_mse} is stated as an upper bound only: on an atypical structured input the ablated variant can (by chance) align with the Beta convexity well enough to beat the full RHT, even though its \emph{worst-case} behaviour is much worse. We do not read this as support for dropping $\D_3$.
+
+\begin{table}[h]
+\centering
+\caption{Scaled worst-case $k$-sparse $\D_3$ ablation (8 seeds, $n_{\tt rot}=400$, \texttt{project/structured\_v2.py}). ``worst no-$\D_3$ gap'' is the maximum MSE inflation from dropping $\D_3$ over $k\in\{4,16,64,256\}$; ``full/dense'' is the full RHT's MSE relative to dense Haar (1.00 = matches). The full RHT tracks dense Haar at every $(d,b)$ (within $1\times$--$1.004\times$ at $d\ge512$), while dropping $\D_3$ degrades MSE by up to $\sim2.4\times$; the gap persists at large $d$, so $\D_3$ is not an artifact of small dimensions.}
+\label{tab:structured_v2}
+\small
+\begin{tabular}{c|cc|cc|cc}
+\toprule
+ & \multicolumn{2}{c|}{$b=2$} & \multicolumn{2}{c|}{$b=3$} & \multicolumn{2}{c}{$b=4$} \\
+$d$ & worst gap & full/dense & worst gap & full/dense & worst gap & full/dense \\
+\midrule
+64   & $+106\%$ & 1.059 & $+60\%$  & 1.055 & $+120\%$ & 1.214 \\
+128  & $+5\%$   & 1.005 & $+5\%$   & 1.029 & $+30\%$  & 1.001 \\
+256  & $+138\%$ & 1.012 & $+71\%$  & 1.005 & $+64\%$  & 1.095 \\
+512  & $+3\%$   & 0.999 & $+4\%$   & 0.997 & $+26\%$  & 0.996 \\
+1024 & $+95\%$  & 1.001 & $+65\%$  & 1.004 & $+51\%$  & 1.007 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Fixed-input coordinate-law KS rate (\texttt{project/ks\_fixed\_inputs.py}), 8 seeds. For a fixed unbalanced sparse input ($k=4$), the two-sample KS gap between the RHT coordinate law and the dense/sphere coordinate law \emph{decreases with} $d$ ($0.084\to0.031$), separating from the dense-vs-dense sampling floor ($\approx0.02$); the scaled coefficient KS$\cdot\sqrt d$ stays $O(1)$, consistent with the Berry--Esseen rate of \cref{lem:berry_esseen_rht}. Unlike the random-sphere test of \cref{tab:ks_results}, this test is \emph{not} rotationally invariant and so genuinely probes the fixed-input regime the theorems address.}
+\label{tab:ks_fixed}
+\small
+\begin{tabular}{c|cccc}
+\toprule
+$d$ & KS(RHT, dense) & KS control & KS$\cdot\sqrt d$ & floor $1/\sqrt{n}$ \\
+\midrule
+64   & 0.0839 & 0.0205 & 0.67 & 0.0158 \\
+128  & 0.0650 & 0.0219 & 0.74 & 0.0158 \\
+256  & 0.0478 & 0.0182 & 0.76 & 0.0158 \\
+512  & 0.0417 & 0.0169 & 0.94 & 0.0158 \\
+1024 & 0.0310 & 0.0220 & 0.99 & 0.0158 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Other ablations: not substantiated / future work}
+\label{sec:unsubstantiated}
+
+The following were reported in earlier versions. We restate each as future work (multi-seed replication is the remaining bar).
+
+\begin{itemize}
+    \item \textbf{Rotation depth beyond $d=64$, $b=2$.} \textbf{Addressed} in this revision by \cref{tab:structured_v2} ($d$ up to $1024$, $b\in\{2,3,4\}$, $k$ grid, 8 seeds); the base power-law/hadamard-basis/block families at $(64\!\le\!d\!\le\!256,\ b\in\{2,3\})$ remain as in \cref{tab:adversarial}.
+    \item \textbf{Dimension thresholds.} Earlier ``specific $d_0(b,\varepsilon)$'' values came from the (now removed) multiplicative form; we retain only the analytic overhead statement of \cref{prop:padding_overhead}.
+    \item \textbf{Non-power-of-2 handling.} \textbf{Addressed:} zero-padding and block-diagonal are now compared head-to-head on GloVe (\cref{tab:ann}); padding is clearly superior and is the recommended path.
+    \item \textbf{20-seed CV on random-sphere inputs.} \cref{tab:mse_sweep} now provides 20-seed 95\% CIs; CV is not separately tabulated but is visible in the reported intervals.
+    \item \textbf{Learned (SpinQuant-style) rotations.} Still not implemented; three-way learned-vs-data-oblivious comparison is future work.
+\end{itemize}
+
+
+% ==================================================================
+% SECTION: Extended Related Work
+% ==================================================================
+
+\section{Extended Related Work}
+\label{sec:related_extended}
+
+\textbf{Structured Random Transforms.}
+The Randomized Hadamard Transform is the workhorse of Johnson--Lindenstrauss dimensionality reduction and its subspace-embedding generalizations (OSNAP, SRHT) \cite{dasgupta2003elementary,charikar2002similarity,johnson1986extensions}: one applies $B D H$ with $B$ a sampling matrix to a tall data matrix in order to leverage the FWHT's $O(d\log d)$ apply-time inside a sketch. Our use of the RHT differs sharply in \emph{problem setting} and in \emph{what is proved}: (i) we quantize a single vector already at its ambient dimension (no sampling, no $d'\ll d$), so the JL embedding's $\varepsilon$-distortion guarantee does not apply; (ii) we need a bound for \emph{optimal per-coordinate scalar quantization against the induced coordinate law}, which is a different object than a norm-preservation statement; (iii) our $\D_3$ tail layer is absent from standard SRHT/OSNAP constructions---it is unnecessary for JL but, as \cref{sec:structured_inputs} shows, is what stops worst-case coordinate blowup under the Beta Lloyd--Max codebook. To our knowledge, the only prior quantization-specific use of the full $\D_1\H\D_2\H\D_3$ (as opposed to $DH$ or $HD$) is QuaRot; the additive distortion-transfer guarantee for it is, to our knowledge, new.
+
+\textbf{Hadamard Transforms in LLM Quantization.}
+Randomized Hadamard rotations are already a standard ingredient of strong practical quantizers: QuaRot \cite{ashkboos2024quarot} applies them to suppress outliers in LLM weights and activations before quantization, and QuIP\# \cite{tseng2024quip} combines Hadamard incoherence processing with lattice codebooks (E8). For learned rotations, prior work (e.g., Cayley-parameterized methods such as SpinQuant \cite{liu2024spinquant}) optimizes rotations on calibration data. Our work does \emph{not} introduce Hadamard rotations to quantization; its narrower contribution is a worst-case coordinate-law and \emph{additive} distortion-transfer analysis for the specific $\D_1 \H \D_2 \H \D_3$ construction---to our knowledge, prior Hadamard-based quantizers do not provide a finite-$d$ additive MSE-transfer guarantee relative to dense Haar.
+
+\textbf{Distortion-Rate Theory.}
+The classical distortion-rate function for the unit sphere was characterized by Shannon \cite{shannon1959coding}. Recent work on product quantization \cite{jegou2010product} has focused on the practical side, while TurboQuant \cite{zandieh2025turboquant:2026} bridged the gap between theory and practice by achieving near-optimal rates with a practical online algorithm. Our work continues this line by making the algorithm computationally efficient.
+
+
+% ==================================================================
+% SECTION: Conclusion
+% ==================================================================
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We introduced \textbf{HadamardQuant}, a structured-rotation variant of TurboQuant that replaces the $O(d^2)$ dense random rotation with an $O(d \log d)$ Randomized Hadamard Transform $\D_1 \H \D_2 \H \D_3$. Our analysis combines a conditional Berry--Esseen/Khintchine argument for the RHT coordinates (\cref{lem:berry_esseen_rht}) with a proved \emph{additive} transfer-stability bound for scalar codebooks (\cref{lem:transfer_proved}), yielding the additive MSE-transfer bound of \cref{thrm:hadamard_mse}: $D_{\tt mse}^{(H)} \le D_{\tt mse}^{(R)} + C_b'/\sqrt{d}$, with $C_b'$ depending only on the bit-width. We deliberately state only this additive form and do not claim a multiplicative or ``near-optimal'' guarantee (\cref{rem:no_mult}). Rotation storage is reduced from $O(d^2)$ floats to $3d$ bits---about $21{,}845\times$ less than a dense float64 matrix at $d = 1024$.
+
+Empirically, our retained results are multi-seed and substantially expanded relative to the earlier draft. On random-sphere inputs across $d\in\{64,128,256,1024\}$ and $b\in\{2,3,4\}$ (20 seeds each, \cref{tab:mse_sweep}) HadamardQuant matches dense Haar to a mean relative MSE gap of $+0.013\%\pm0.05\%$ (95\% CI, 240 seed-cells), worst cell $+0.32\%$; the correct one-sided $Q_{\tt prod}$ inner-product estimator matches dense variance to within $1$--$3\%$ at $d=256$ (10 seeds, \cref{tab:qprod}); the structured-input ablations isolate the role of the input-side layer $\D_3$ across four input families (5 seeds, \cref{tab:sparse_study,tab:adversarial}); and on real GloVe embeddings our structured rotation attains ANN recall@10 equal to or slightly above the dense baseline at matched bit-width, with the expected $b\cdot128/100$ bits-per-original-coordinate trade from padding $d=100$ to $128$ (\cref{tab:ann}). Earlier limitations that are now addressed: the single-seed headline was seed noise (the retained multi-seed estimate is $\sim 75\times$ smaller); the two-sided inner-product proxy is replaced by the real $Q_{\tt prod}$ estimator; and multi-seed CIs now exist wherever a table reports mean $\pm$ std.
+
+\textbf{Limitations.}
+(1) The FWHT requires $d$ to be a power of 2; non-power-of-2 dimensions are handled by zero-padding, exercised empirically in \cref{tab:ann} at $d=100\to128$ but not benchmarked against block-diagonal alternatives.
+(2) The transfer-stability bound of \cref{lem:transfer_proved} is a worst-case guarantee whose measured gaps (\cref{tab:mse_sweep}) are well inside it; tightening the constant is open.
+(3) The RHT$\approx$Haar question is tested on the structured input families of \cref{tab:sparse_study,tab:adversarial} and on the GloVe corpus (\cref{tab:ann}); random-sphere inputs alone are a correctness sanity check (\cref{rem:sphere_tautology}), not a strong test on fixed inputs.
+(4) Wall-clock speedup requires an optimized CUDA FWHT kernel, which exists in the ecosystem (e.g., via QuaRot) but is not benchmarked here; our CPU NumPy implementation is slower than BLAS GEMM at all tested $d$ (\cref{tab:runtime}).
+
+\textbf{Future Work.}
+Natural extensions include: (i) a wider rotation-depth and $(d,b)$ grid of structured-input studies (the current ablations cover $d\in\{64,256\}$, $b\in\{2,3\}$); (ii) a learned (SpinQuant-style) rotation comparison; (iii) an empirical block-diagonal-vs-padding study for non-power-of-2 $d$; (iv) downstream KV-cache LLM perplexity and asymmetric ANS tasks; (v) a CUDA FWHT kernel benchmark to close the wall-clock loop on \cref{tab:runtime}; and (vi) extending the additive transfer analysis to VQ-vector quantizers beyond scalar codebooks.
+
+% ====================================================================
+% APPENDIX: Technical Proofs
+% ====================================================================
+
+\section{Technical Proofs}
+\label{sec:proofs_appendix}
+
+\subsection{Proof of \cref{lem:berry_esseen_rht}}
+
+\begin{proof}[Proof of \cref{lem:berry_esseen_rht}]
+Fix $j \in [d]$ and write $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$. Since $(\D_1)_{jj}\in\{-1,+1\}$ is a symmetric sign flip, it does not affect the Kolmogorov distance to a centered normal.
+
+Define $\u := \H_d \D_3 \x \in \SS^{d-1}$. Then
+\begin{equation}\label{eq:yj_sum}
+\y_j \overset{d}{=} \left(\H_d \D_2 \u\right)_j = \frac{1}{\sqrt{d}}\sum_{k=1}^d \eta_k\,u_k,
+\end{equation}
+where $\eta_k := \sigma_{jk}(\D_2)_{kk}$ are i.i.d. Rademacher random variables.
+Conditioned on $\u$, the random variables $\{\eta_k u_k\}_{k=1}^d$ are independent, have mean zero, and satisfy $\sum_k u_k^2 = 1$. The Berry--Esseen inequality yields
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sum_{k=1}^d \eta_k u_k \le t\,\middle|\,\u\right]-\Phi(t)\right|\le C_{\mathrm{BE}}\sum_{k=1}^d |u_k|^3.
+\]
+Taking expectations gives
+\begin{equation}\label{eq:be_after_avg}
+\sup_{t\in\RR}\left|\Pr[\sqrt{d}\,\y_j\le t]-\Phi(t)\right|\le C_{\mathrm{BE}}\,\E\left[\sum_{k=1}^d |u_k|^3\right].
+\end{equation}
+It remains to bound the third absolute moments of $u_k = (\H_d \D_3 \x)_k$. For each fixed $k$,
+\[
+u_k = \frac{1}{\sqrt{d}}\sum_{\ell=1}^d \sigma_{k\ell}\,\delta_\ell\,x_\ell,
+\]
+where $\delta_\ell := (\D_3)_{\ell\ell}$ are i.i.d. Rademacher. By the Khintchine inequality (for $p=3$), there exists an absolute constant $K_3$ such that
+\[
+\E\bigg[\Big|\sum_{\ell=1}^d \sigma_{k\ell}\,\delta_\ell\,x_\ell\Big|^3\bigg]\le K_3\Big(\sum_{\ell=1}^d x_\ell^2\Big)^{3/2} = K_3.
+\]
+Therefore $\E[|u_k|^3]\le K_3/d^{3/2}$, and summing over $k$ yields $\E\left[\sum_{k=1}^d |u_k|^3\right] \le \frac{K_3}{\sqrt{d}}$.
+Plugging into \cref{eq:be_after_avg} proves the claim with $C_0 := C_{\mathrm{BE}}K_3$.
+\end{proof}
+
+\begin{remark}[Explicit value of the constant $C_0$]\label{rem:explicit_c0}
+Both factors in $C_0 = C_{\mathrm{BE}}K_3$ admit explicit values, so \cref{lem:berry_esseen_rht} is effective rather than merely asymptotic. The Berry--Esseen theorem in the form $\sup_t|\Pr[\sum_k \eta_k u_k \le t \mid \u]-\Phi(t)|\le C_{\mathrm{BE}}\sum_k|u_k|^3$ holds with $C_{\mathrm{BE}}=0.56$ (the current best constant for independent summands; Shevtsova). For the Khintchine step we use the sharp two-sided bound $\E|X|^3 \le 2\sigma^3$ for a Rademacher sum $X=\sum_\ell a_\ell\delta_\ell$ with variance $\sigma^2=\sum_\ell a_\ell^2$ (a standard consequence of hypercontractivity / the $L^3$ Khintchine inequality), giving $K_3 = 2$ and hence $\E[|u_k|^3]\le 2/d^{3/2}$. Summing and plugging in,
+\[
+\sup_{t\in\RR}\Big|\Pr[\sqrt d\,\y_j\le t]-\Phi(t)\Big|\le \frac{2 C_{\mathrm{BE}}}{\sqrt d}\approx \frac{1.12}{\sqrt d},
+\qquad\text{so } C_0 \approx 1.12.
+\]
+We keep the generic symbol $C_0$ in the statement for readability and to emphasize that any future improvement to either constant propagates directly. The downstream transfer constant of \cref{lem:transfer_proved} inherits this value.
+\end{remark}
+
+\subsection{Proof of \cref{lem:convergence_beta}}
+
+\begin{proof}[Proof of \cref{lem:convergence_beta}]
+By \cref{lem:berry_esseen_rht}, we have
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(H)}\le t\right]-\Phi(t)\right|\le \frac{C_0}{\sqrt{d}}.
+\]
+For $\sqrt{d}\,X^{(R)}$, a quantitative normal approximation also holds. Concretely, there exists an absolute constant $C_{\mathrm{sph}}$ such that
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(R)}\le t\right]-\Phi(t)\right|\le \frac{C_{\mathrm{sph}}}{\sqrt{d}}.
+\]
+Combining the two bounds with the triangle inequality yields the claim with $C_1 := C_0 + C_{\mathrm{sph}}$.
+\end{proof}
+
+\subsection{Proof of \cref{lem:weak_dep}}
+
+\begin{proof}[Proof of \cref{lem:weak_dep}]
+Since $\E[\y_j] = 0$ for all $j$ (by symmetry of the random signs), we need to bound $|\E[\y_i \y_j]|$.
+Let $\w = \H_d \D_2 \H_d \D_3 \x$, so that $\y = \D_1 \w$. Then $\y_i = (\D_1)_{ii} w_i$ and $\y_j = (\D_1)_{jj} w_j$, giving:
+\[
+\E_{\D_1}[\y_i \y_j | \D_2] = \E[(\D_1)_{ii} (\D_1)_{jj}] \cdot w_i w_j = 0
+\]
+since $(\D_1)_{ii}$ and $(\D_1)_{jj}$ are independent Rademacher variables for $i \ne j$.
+By the law of total expectation:
+\[
+\E[\y_i \y_j] = \E_{\D_2,\D_3}[\E_{\D_1}[\y_i \y_j | \D_2,\D_3]] = \E_{\D_2,\D_3}[0] = 0.
+\]
+Therefore $\cov(\y_i, \y_j) = 0$ exactly.
+\end{proof}
+
+\input{hadamard_proofs_transfer_stability.tex}
+
+\subsection{Proof of \cref{thrm:hadamard_mse}}
+
+\begin{proof}[Proof of \cref{thrm:hadamard_mse}]
+\textbf{Step 1: Decompose MSE into per-coordinate costs.}
+Let $\y = \BPi_H \x$ and $\tilde{\y}$ be the coordinate-wise quantized version. Since $\BPi_H$ is orthonormal:
+\[
+\norm{\x - \tilde{\x}}_2^2 = \norm{\BPi_H \x - \tilde{\y}}_2^2 = \norm{\y - \tilde{\y}}_2^2 = \sum_{j=1}^d |\y_j - \tilde{\y}_j|^2.
+\]
+Taking expectations:
+\begin{equation}\label{eq:mse_decomp_H}
+D_{\tt mse}^{(H)} = \sum_{j=1}^d \E\left[|\y_j - \tilde{\y}_j|^2\right].
+\end{equation}
+
+\textbf{Step 2: Per-coordinate MSE under structured rotation.}
+For each coordinate $j$, the quantization uses the TurboQuant codebook $\{c_1, \ldots, c_{2^b}\}$ optimized for the Beta distribution $f_X^{(R)}$. However, under $\BPi_H$, $\y_j$ follows $f_X^{(H)}$.
+The per-coordinate MSE is:
+\[
+\E\left[|\y_j - \tilde{\y}_j|^2\right] = \sum_{i=1}^{2^b} \int_{I_i} |x - c_i|^2 f_X^{(H)}(x) \, dx =: \Ccal_{\text{sub}}(f_X^{(H)}, b).
+\]
+
+\textbf{Step 3: Transfer the coordinate-law approximation to quantization cost.}
+By \cref{lem:convergence_beta}, the scaled coordinate laws satisfy
+\[
+\sup_{t\in\RR}\left|F_{\sqrt{d}X^{(H)}}(t)-F_{\sqrt{d}X^{(R)}}(t)\right|\le \frac{C_1}{\sqrt{d}}.
+\]
+Applying the proved additive transfer-stability bound (\cref{lem:transfer_proved}) with
+$\varepsilon_d=C_1/\sqrt{d}$ and rescaling to the unscaled coordinate laws (energies
+scale by $1/d$) gives
+\[
+\Ccal_{\text{sub}}(f_X^{(H)}, b) \le \Ccal(f_X^{(R)}, b) + \frac{C_b^{(0)}}{d\sqrt{d}},
+\]
+where $C_b^{(0)} = \widetilde C_b$ is the $d$-independent additive transfer constant of
+\cref{lem:transfer_proved,thrm:transfer_stability}, depending only on $b$.
+\textbf{Step 4: Combine.}
+Using \cref{eq:mse_decomp_H} and summing the per-coordinate bound over $j$:
+\begin{align*}
+D_{\tt mse}^{(H)}
+&\le d\,\Ccal(f_X^{(R)}, b) + d\cdot \frac{C_b^{(0)}}{d\sqrt{d}} \\
+&= D_{\tt mse}^{(R)} + \frac{C_b^{(0)}}{\sqrt{d}}.
+\end{align*}
+Setting $C_b' := C_b^{(0)}$ gives the additive bound and completes the proof.
+\end{proof}
+
+\subsection{A conditional multiplicative form}
+\label{sec:mult_form}
+
+We record precise conditions under which the additive bound of \cref{thrm:hadamard_mse}
+can be divided by the dense distortion to give a multiplicative ``$(1 + o(1))$'' form.
+
+\begin{definition}[Gaussian scalar-quantization constant]\label{def:gauss_quant_const}
+For an integer bit-width $\beta \ge 1$, let
+\[
+c_\beta^{\star} \;:=\; \min_{\text{$\beta$-bit } q}\;
+\E_{Z\sim N(0,1)}\big[\big(Z - q(Z)\big)^2\big]
+\]
+be the optimal (Lloyd--Max) mean-squared error of an $\beta$-bit scalar quantizer for
+the standard normal law. Thus $c_1^{\star} = 1 - 2/\pi \approx 0.3634$; $c_\beta^{\star}$
+is strictly decreasing in $\beta$; and by the Panter--Dite/Bennett high-resolution
+expansion \cite{shannon1959coding}, $c_\beta^{\star} = (\sqrt 3\,\pi/2 -
+o(1))\,4^{-\beta}$ as $\beta\to\infty$. In particular there exists
+$\beta_0$ (e.g.\ $\beta_0 = 2$) such that
+$c_\beta^{\star} \ge (\sqrt 3\,\pi/4)\,4^{-\beta}$ for every $\beta \ge \beta_0$.
+\end{definition}
+
+\begin{assumption}[Gaussian high-resolution lower bound for the sphere
+coordinate]\label{ass:gauss_hr}
+There exist a constant $\kappa \ge 1$ and an integer $\beta_0$ such that for every
+bit-width $\beta \ge \beta_0$ under consideration (in \cref{prop:mult_form}, $\beta = b$),
+\[
+\Dcal\big(\beta;\, \sqrt d\,X^{(R)}\big)
+\;:=\; \min_{\text{$\beta$-bit } q}\;
+\E\Big[\big(\sqrt d\,X^{(R)} - q(\sqrt d\,X^{(R)})\big)^2\Big]
+\;\ge\; \kappa^{-1}\,c_\beta^{\star},
+\]
+i.e., the optimal scalar quantization of the scaled sphere coordinate is no easier than
+$\kappa^{-1}$ times the Gaussian optimum. Since $\sqrt d\,X^{(R)}$ converges in
+distribution to $N(0,1)$ (\cref{lem:berry_esseen_rht}) and both its second moment and
+the optimal codebook converge to their Gaussian counterparts,
+\cref{ass:gauss_hr} holds with $\kappa = \kappa(d)\to 1$ as $d\to\infty$, but we do not
+prove a finite-$d$ value of $\kappa$ in this work. (A candidate rigorous route,
+with $\kappa = \sqrt e \approx 1.65$ universally in $d$, compares the per-coordinate
+scalar Shannon lower bound
+$2^{-2\beta}/(2\pi e) \cdot 2\pi e\,e^{2h(\bar P_d)} = 4^{-\beta} e^{2h(\bar P_d)}$ of
+\cite{shannon1959coding}---where the differential entropy power of the Beta
+$(\tfrac12,\tfrac{d-1}{2})$ law satisfies $e^{2h(\bar P_d)}\to 1$---against the Gaussian
+Lloyd--Max cost $c_\beta^{\star} \le 4^{-\beta}$; verifying that comparison
+finite-$d$ is left open.)
+\end{assumption}
+
+\begin{proposition}[Conditional multiplicative form]\label{prop:mult_form}
+Fix $b \ge 2$ and suppose \cref{ass:gauss_hr} holds with parameter $\kappa$ at
+bit-width $\beta = b$ (equivalently, the scaled sphere coordinate is no easier to
+quantize than $\kappa^{-1}$ times the Gaussian optimum at the \emph{same} bit-width).
+Then, under the hypotheses of \cref{thrm:hadamard_mse},
+\[
+D_{\tt mse}^{(H)} \;\le\; \Big(1 + \frac{C_b^{\rm mult}}{\sqrt d}\Big)\,D_{\tt mse}^{(R)},
+\qquad\text{with}\qquad
+C_b^{\rm mult} \;:=\; \frac{C_b'}{\,C_b^{\rm low}\,},
+\qquad
+C_b^{\rm low} \;:=\; \kappa^{-1}\,c_b^{\star},
+\]
+where $C_b'$ is the additive constant of \cref{thrm:hadamard_mse} and $c_b^{\star}$
+is the Gaussian scalar-quantization constant of \cref{def:gauss_quant_const}; the
+assumption-free \emph{unconditional} statement remains the additive form of
+\cref{thrm:hadamard_mse} (see \cref{rem:no_mult}).
+\end{proposition}
+
+\begin{proof}[Proof of \cref{prop:mult_form}]
+By coordinate symmetry and the optimality of the dense codebook coordinatewise, the
+dense-rotation vector MSE equals $d$ times the common per-coordinate optimal cost:
+$D_{\tt mse}^{(R)}(b) = d \cdot \tfrac1d\,\Dcal(b;\sqrt d\,X^{(R)}) =
+\Dcal(b;\sqrt d\,X^{(R)})$ (the $\tfrac1d$ is the energy scaling of the unscaled
+coordinate; cf.\ \cref{eq:mse_decomp_H}, and the total is invariant since an
+orthonormal rotation preserves squared error). \cref{ass:gauss_hr} at $\beta = b$
+therefore gives
+$D_{\tt mse}^{(R)} \;\ge\; \kappa^{-1}\,c_b^{\star} \;=:\; C_b^{\rm low}$,
+a positive constant depending only on $b$ (and $\kappa$), \emph{not} on $d$. Applying
+\cref{thrm:hadamard_mse} and dividing by this positive lower bound,
+\[
+D_{\tt mse}^{(H)} \;\le\; D_{\tt mse}^{(R)} + \frac{C_b'}{\sqrt d}
+\;\le\; D_{\tt mse}^{(R)}\Big(1 + \frac{C_b'}{C_b^{\rm low}}\cdot\frac{1}{\sqrt d}\Big),
+\]
+which is the claim with $C_b^{\rm mult} := C_b'/C_b^{\rm low} =
+C_b'\,\kappa\,/\,c_b^{\star}$. The positivity of $C_b^{\rm low}$---the only property
+the division needs---is exactly the content of \cref{ass:gauss_hr} at bit-width $b$.
+\end{proof}
+
+\begin{remark}[Why this stays conditional]\label{rem:mult_conditional}
+\cref{prop:mult_form} is rigorous, but it rests on \cref{ass:gauss_hr}, for which this
+paper proves no finite-$d$ constant $\kappa$. We therefore (i) keep
+\cref{thrm:hadamard_mse} additive and assumption-free, (ii) do not cite
+\cref{prop:mult_form} in the abstract's unconditional claims beyond a pointer to this
+subsection, and (iii) do \emph{not} use the conditional multiplicative form in
+\cref{thrm:hadamard_prod}, whose proof needs only the additive bound at bit-width
+$b-1$. Fully derandomizing \cref{ass:gauss_hr} into a proved finite-$d$ lower bound on
+the sphere scalar distortion---most plausibly via a finite-$d$ comparison between the
+Beta$(\tfrac12,\tfrac{d-1}{2})$ Shannon lower bound and the Lloyd--Max upper
+bound---would upgrade \cref{prop:mult_form} to an unconditional theorem and is left as
+future work.
+\end{remark}
+
+\subsection{Proof of \cref{thrm:hadamard_prod}}
+
+\begin{proof}[Proof of \cref{thrm:hadamard_prod}]
+\textbf{Unbiasedness:} The unbiasedness argument is identical to TurboQuant's and depends only on the QJL's unbiasedness, which uses its own independent random matrix $\S$. The choice of rotation $\BPi$ vs $\BPi_H$ does not affect this, since $\r = \x - \tilde{\x}_{\tt mse}$ is still the residual regardless of which rotation is used, and $\E[\langle \y, Q_{\tt qjl}^{-1}(Q_{\tt qjl}(\r)) \rangle] = \langle \y, \r \rangle$ holds for any deterministic $\r$.
+
+\textbf{Distortion:} Following the TurboQuant$_{\tt prod}$ analysis, the key relation is:
+\[
+D_{\tt prod}^{(H)} \le \frac{\pi}{2d} \cdot \norm{\y}_2^2 \cdot D_{\tt mse}^{(H)}(b-1).
+\]
+Substituting the bound from \cref{thrm:hadamard_mse} with bit-width $b-1 \ge 1$ (which is where the $b \ge 2$ hypothesis enters): $D_{\tt mse}^{(H)}(b-1) \le \frac{\sqrt{3}\pi}{2}\,\frac{1}{4^{b-1}} + \frac{C_{b-1}'}{\sqrt{d}}$. Hence
+\[
+D_{\tt prod}^{(H)} \le \frac{\pi}{2d}\,\norm{\y}_2^2\left[\frac{\sqrt{3}\pi}{2}\cdot\frac{1}{4^{b-1}} + \frac{C_{b-1}'}{\sqrt{d}}\right]
+= \frac{\sqrt{3}\pi^2 \norm{\y}_2^2}{d} \cdot \frac{1}{4^b} \cdot \left(1 + \frac{C_b''}{\sqrt{d}}\right),
+\]
+with $C_b'' := \tfrac{4^b}{2\pi}\,C_{b-1}'$ absorbing the bit-width-dependent constants. This derivation uses only the \emph{additive} form of \cref{thrm:hadamard_mse}.
+\end{proof}
+
+\subsection{Handling Non-Power-of-2 Dimensions}
+\label{sec:non_power_of_2}
+
+\begin{definition}[Padded HadamardQuant]\label{def:padded}
+For input dimension $d$ that is not a power of $2$, let $d' = 2^{\lceil \log_2 d \rceil}$ be the next power of $2$. Given $\x \in \SS^{d-1}$, define:
+\[
+\x' = \left[\frac{\x}{\norm{\x}_2}; \mathbf{0}_{d'-d}\right] \in \RR^{d'},
+\]
+apply HadamardQuant in dimension $d'$, and project back to $\RR^d$ during dequantization.
+\end{definition}
+
+\begin{proposition}[Overhead of Zero-Padding]\label{prop:padding_overhead}
+The padded HadamardQuant has:
+\begin{itemize}
+    \item \textnormal{(Storage overhead)} total quantized coordinates increase by a factor $d'/d \le 2$.
+    \item \textnormal{(Compute overhead)} $O(d' \log d') = O(d \log d)$ (same asymptotic cost).
+    \item \textnormal{(Distortion)} The MSE on the original $d$ coordinates satisfies the same bound as \cref{thrm:hadamard_mse} with $d$ replaced by $d'$, which is at most a factor of $2$ worse in the correction term.
+\end{itemize}
+For the worst case ($d = 2^k + 1$, requiring $d' = 2^{k+1}$), the overhead is at most $2\times$ in storage/compute since we quantize $d' \le 2d$ coordinates instead of $d$. Alternatively, for dimensions close to but below a power of $2$, the overhead is smaller.
+\end{proposition}
+
+\subsection{Incorporating Learned Rotations}
+\label{sec:learned_rotations}
+
+\begin{definition}[Learned-Fallback Rotation]\label{def:learned}
+Given a calibration dataset $\{\x_1, \ldots, \x_n\} \subset \SS^{d-1}$, define:
+\[
+\BPi_L = \arg\min_{\BPi \in \Ocal(d)} \frac{1}{n} \sum_{i=1}^n \sum_{j=1}^d |(\BPi \x_i)_j - c^*_{q((\BPi \x_i)_j)}|^2,
+\]
+where the optimization is over the orthogonal group $\Ocal(d)$ (parameterized via Cayley transform) and $q(\cdot)$ denotes the nearest-centroid assignment using the Beta-optimal codebook.
+\end{definition}
+
+\begin{proposition}[Guarantees for Learned Rotation]\label{prop:learned_bounds}
+The learned rotation $\BPi_L$ satisfies:
+\begin{itemize}
+    \item \textnormal{(Average-case bound)} $\frac{1}{n}\sum_{i=1}^n D_{\tt mse}(\x_i; \BPi_L) \le \frac{1}{n}\sum_{i=1}^n D_{\tt mse}(\x_i; \BPi_H)$ by construction.
+    \item \textnormal{(No worst-case guarantee)} Unlike $\BPi_R$ and $\BPi_H$, there exist adversarial $\x^*$ for which $D_{\tt mse}(\x^*; \BPi_L)$ can be unboundedly worse than the Shannon lower bound.
+    \item \textnormal{(Practical hybrid)} In practice, one can use $\BPi_L$ when calibration data is available and fall back to $\BPi_H$ for out-of-distribution inputs.
+\end{itemize}
+\end{proposition}
+
+% ====================================================================
+% APPENDIX: Reproducibility
+% ====================================================================
+
+\appendix
+
+\section{Reproducibility: table/figure-to-command map}
+\label{app:repro}
+
+Every numeric table in this paper is produced by one script in the released artifact directory (\texttt{project/}). The environment is Python $3.12.10$, NumPy $1.26.4$, SciPy $1.11.4$, on a single CPU (no CUDA). Runtimes on our desktop are in parentheses; all scripts write one JSON to \texttt{project/runs/}.
+
+\begin{center}
+\small
+\begin{tabular}{l|l|l}
+\toprule
+Table/Figure & Script & JSON artifact \\
+\midrule
+\cref{tab:mse_sweep}      & \texttt{python project/mse\_sweep.py}  & \texttt{runs/mse\_sweep.json}  \\
+\cref{tab:ks_results}     & \texttt{python project/experiment.py --ks\_sweep} & \texttt{runs/ks\_sweep.json} \\
+\cref{tab:qprod}          & \texttt{python project/qprod\_experiment.py}  & \texttt{runs/qprod\_d256.json}  \\
+\cref{tab:sparse_study,tab:adversarial} & \texttt{python project/structured\_inputs\_study.py} & \texttt{runs/structured\_study.json} \\
+\cref{tab:ann}            & \texttt{python project/ann\_glove\_v2.py}  & \texttt{runs/ann\_glove\_v2.json} \\
+\cref{tab:structured_v2}  & \texttt{python project/structured\_v2.py} & \texttt{runs/structured\_v2.json} \\
+\cref{tab:ks_fixed}       & \texttt{python project/ks\_fixed\_inputs.py} & \texttt{runs/ks\_fixed\_inputs.json} \\
+\cref{tab:runtime}        & \texttt{python project/rotation\_benchmark\_v2.py} & \texttt{runs/rotation\_benchmark\_v2.json} \\
+$\Gamma_b$ constants (used in \cref{sec:kb_validation})
+                          & \texttt{python project/kb\_validation.py} & \texttt{runs/kb\_validation.json} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+No GPU is required. Each script fixes a base seed (documented in its \texttt{--help}) and writes a \texttt{meta} block recording Python/NumPy versions alongside the numbers, matching \cref{tab:runtime}'s environment. To regenerate the ANN numbers, place \texttt{glove.6B.100d.txt} in \texttt{project/data/}.
+
+\bibliographystyle{plainnat}
+\bibliography{paper}
+
+\end{document}

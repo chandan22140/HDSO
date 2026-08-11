@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "python": "3.12.10",
+    "numpy": "2.4.4",
+    "note": "fixed unbalanced sparse input; KS at fixed coord j vs dense/sphere law"
+  },
+  "out": {
+    "64": {
+      "ks_rht_dense": 0.0839375,
+      "ks_ctrl": 0.020468750000000008,
+      "ks_scaled": 0.6715,
+      "floor": 0.015811388300841896,
+      "n_rot": 4000,
+      "n_dense": 4000,
+      "n_seeds": 8,
+      "k_sparse": 4
+    },
+    "128": {
+      "ks_rht_dense": 0.065,
+      "ks_ctrl": 0.021906250000000044,
+      "ks_scaled": 0.7353910524340095,
+      "floor": 0.015811388300841896,
+      "n_rot": 4000,
+      "n_dense": 4000,
+      "n_seeds": 8,
+      "k_sparse": 4
+    },
+    "256": {
+      "ks_rht_dense": 0.04775000000000001,
+      "ks_ctrl": 0.01821875000000002,
+      "ks_scaled": 0.7640000000000001,
+      "floor": 0.015811388300841896,
+      "n_rot": 4000,
+      "n_dense": 4000,
+      "n_seeds": 8,
+      "k_sparse": 4
+    },
+    "512": {
+      "ks_rht_dense": 0.04165625,
+      "ks_ctrl": 0.01690625,
+      "ks_scaled": 0.9425733393216679,
+      "floor": 0.015811388300841896,
+      "n_rot": 4000,
+      "n_dense": 4000,
+      "n_seeds": 8,
+      "k_sparse": 4
+    },
+    "1024": {
+      "ks_rht_dense": 0.030999999999999993,
+      "ks_ctrl": 0.021968750000000013,
+      "ks_scaled": 0.9919999999999998,
+      "floor": 0.015811388300841896,
+      "n_rot": 4000,
+      "n_dense": 4000,
+      "n_seeds": 8,
+      "k_sparse": 4
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "Summary": "HadamardQuant replaces TurboQuant dense random rotation (O(d^2) compute/storage) with structured Randomized Hadamard Transform (RHT), achieving O(d log d) computation and O(d) bits storage. The paper claims near-optimal MSE distortion within (1 + O(1/sqrt(d))) of TurboQuant under a transfer-stability assumption for scalar codebooks. Experiments show <0.2% MSE gap across dimensions 64-1024 and bit-widths 1-4, with KS tests confirming coordinate distribution matches Beta((d-1)/2, (d-1)/2).",
+  "Strengths": [
+    "Comprehensive empirical validation: MSE comparison across 4 bit-widths and 6 dimensions shows consistent <0.2% gap",
+    "KS test validation of coordinate distribution convergence to Beta law (p-values > 0.69 across dimensions)",
+    "Thorough ablation studies: rotation depth (1/2/3 Hadamard layers), D3 input preconditioning on structured inputs, block-diagonal for non-power-of-2, seed variance, learned vs data-oblivious",
+    "Dimension threshold characterization (d0 <= 32-64 for 1% gap) provides practical guidance",
+    "Memory savings quantification (2048x to 98304x) is concrete and significant"
+  ],
+  "Weaknesses": [
+    "Transfer-stability assumption (Assumption 1) is not proved - it is the core theoretical gap. The entire multiplicative (1+O(1/sqrt(d))) bound rests on this unproven assumption. The paper acknowledges this as a limitation",
+    "Wall-clock speedup not measured - only theoretical O(d log d) vs O(d^2). The paper admits Python FWHT is slower than BLAS; CUDA kernel benchmark with hadamard_cuda library is needed for credibility",
+    "KS test p-values > 0.69 with 100k samples and KS statistic ~0.002 are statistically expected (KS test has low power against simple location shifts at large n), but the paper should note this interpretation rather than presenting high p-values as strong confirmation",
+    "MSE gap convergence: at b=2, gap decreases from 0.51% (d=32) to 0.05% (d=1024) - a 10x reduction for 32x d increase. Since O(1/sqrt(d)) is an upper bound, faster convergence is consistent with theory but the paper should clarify this",
+    "Structured-input ablations inconsistent: k-sparse shows large D3 effect (1.82e-3 vs 3.50e-3), but sign-spikes shows tiny and sometimes inconsistent gap. This undermines confidence that D3 is universally beneficial",
+    "Main text Methods section is only 3 lines referencing appendix - insufficient for reproducibility without reading 90-line appendix. Should include pseudocode or algorithm box in main text",
+    "Learned rotation comparison only shows calibration vs test at unspecified bit-width; no multi-bit learned comparison",
+    "Inner product distortion table only shows d=256; no dimension scaling analysis"
+  ],
+  "Originality": 3,
+  "Quality": 3,
+  "Clarity": 3,
+  "Significance": 3,
+  "Questions": [
+    "The KS test p-values > 0.69 are expected for this sample size and effect size. The paper should clarify that high p-values do not strongly confirm the Beta distribution, only fail to reject it",
+    "The MSE gap converges faster than 1/sqrt(d) (10x vs 5.6x). Since the theorem gives an upper bound, this is fine but should be explicitly noted",
+    "For the sign-spikes ablation, why is the D3 effect tiny and sometimes inconsistent? What does this say about the transfer-stability assumption robustness?",
+    "Has any microbenchmark been done with existing hadamard_cuda library to validate the claimed 100x speedup at d=1024?",
+    "Assumption 1 uses sup-norm CDF distance delta_d. The paper shows KS statistic ~0.002. What is the implied K_b? Is the resulting bound vacuous or meaningful?",
+    "Why is the learned rotation comparison only at one bit-width (appears to be b=2)?",
+    "For block-diagonal at d=3072 (OpenAI embeddings), is block size 64 or 128 recommended?"
+  ],
+  "Limitations": [
+    "Transfer-stability assumption unproven (acknowledged in paper)",
+    "No wall-clock latency benchmarks",
+    "No downstream task evaluation (KV cache, ANNS)",
+    "FWHT requires power-of-2 dimensions; non-power-of-2 handling adds complexity",
+    "Strongest D3 evidence only on k-sparse inputs, not general structured inputs"
+  ],
+  "Ethical Concerns": false,
+  "Soundness": 3,
+  "Presentation": 3,
+  "Contribution": 3,
+  "Overall": 7,
+  "Confidence": 4,
+  "Decision": "Accept",
+  "Thoughts": "I am done. The review is accurate and balanced. Scores reflect: the paper makes a solid contribution with strong experiments, but the unproven transfer-stability assumption limits theoretical soundness, and missing wall-clock benchmarks limit practical significance. Clarity improved from 2 to 3 after recognizing the paper is well-written overall despite thin main-text methods. Overall 7 (Accept) is appropriate - this is a good conference paper."
+}

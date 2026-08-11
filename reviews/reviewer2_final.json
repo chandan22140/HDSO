@@ -1,0 +1,50 @@
+{
+  "Summary": "HadamardQuant replaces TurboQuant dense random rotation with Randomized Hadamard Transform (RHT) for O(d log d) compute and O(d) storage. Theoretical distortion bound of (1+O(1/sqrt(d))) relies entirely on unproven transfer-stability assumption (Assumption 1). Experiments show <0.2% MSE gap vs TurboQuant, but no wall-clock speedup demonstrated. Table 1 novelty claim is misleading - QuaRot and QuIP# already use Hadamard transforms for LLM quantization with similar complexity.",
+  "Strengths": [
+    "Clean theoretical framework connecting Berry-Esseen bounds to quantization distortion",
+    "Comprehensive ablation studies: rotation depth, input preconditioning (D3), non-power-of-2 handling, seed variance, learned vs data-oblivious",
+    "Honest about limitations: transfer-stability unproven, no CUDA benchmarks, no downstream tasks"
+  ],
+  "Weaknesses": [
+    "Core theoretical contribution rests on Assumption 1 (transfer stability) which is not proved. Without it, Theorem 1 gives no guarantee. This is a fundamental gap",
+    "Table 1 claims HadamardQuant is \"only method\" with O(d log d) + near-optimal guarantees. False: QuaRot uses RHT for LLM quantization (O(d log d), O(d) storage). QuIP# uses Hadamard with E8 lattice. Both predate this work",
+    "No wall-clock latency measurements. Paper admits Python FWHT slower than BLAS. Theoretical speedup unvalidated in practice",
+    "Main text Methods section is 3 lines (L129-132) pointing to appendix. Fails reproducibility standards",
+    "Learned rotation comparison only at one bit-width (appears b=2), only calibration vs test. No analysis at low bit-widths where learned might help",
+    "KS test high p-values (>0.69) with n=100k only indicate low test power, not distributional equivalence. Misleading as validation",
+    "Dimension threshold d0 from unproven assumption constant C_b - no numeric values, Theorem 3 practically unusable",
+    "Inner product distortion only at d=256. No dimension scaling. QJL residual quantization not experimentally validated",
+    "Sign-spikes ablation shows D3 effect \"tiny and sometimes inconsistent\" - paper's own ablation undermines default design choice",
+    "Table 1 storage comparison unfair: TurboQuant can store rotation as random seed (O(d) bits) and regenerate, not O(d^2) floats"
+  ],
+  "Originality": 2,
+  "Quality": 2,
+  "Clarity": 2,
+  "Significance": 2,
+  "Questions": [
+    "Why does Table 1 claim HadamardQuant is the \"only method\" with O(d log d) + near-optimal guarantees when QuaRot and QuIP# exist with same complexity?",
+    "Transfer-stability assumption (Assumption 1) is the linchpin. Why stated as assumption not conjecture? What would prove it?",
+    "TurboQuant stores dense rotation as random seed (O(d) bits) and regenerates via QR. Why does Table 1 claim O(d^2) float storage?",
+    "No CUDA benchmarks - central efficiency claim unvalidated. Timeline for this?",
+    "Sign-spikes ablation shows D3 doesn't consistently help. Why include it as default?",
+    "For d=3072 (OpenAI), block-diagonal block=64 gives 48 blocks. What is MSE vs zero-padding to 4096? Paper recommends block-diagonal but no comparison at this scale",
+    "Learned rotation: why only one bit-width? At b=1, learned might help more",
+    "\"Downstream tasks remain future work\" - for LLM quantization paper, this is major omission"
+  ],
+  "Limitations": [
+    "Transfer-stability assumption unproven - theoretical guarantees conditional only",
+    "No wall-clock speedup demonstrated",
+    "No downstream task evaluation (KV cache, ANNS)",
+    "Table 1 novelty claim ignores prior Hadamard-based quantization work",
+    "Main text methods insufficient for reproducibility",
+    "Unfair storage comparison in Table 1 (TurboQuant can use seed-based storage)"
+  ],
+  "Ethical Concerns": false,
+  "Soundness": 2,
+  "Presentation": 2,
+  "Contribution": 2,
+  "Overall": 5,
+  "Confidence": 4,
+  "Decision": "Reject",
+  "Thoughts": "I am done. The review stands. The paper has a clean framework and thorough ablations, but the Table 1 misrepresentation, unproven core assumption, missing wall-clock benchmarks, and no downstream evaluation are fatal for a top-tier venue. Overall 5 (Borderline Reject) is appropriate. If Table 1 is corrected and assumption framed as conjecture with path to proof, could be a solid workshop paper."
+}

@@ -1,0 +1,70 @@
+{
+  "meta": {
+    "backend": "numpy CPU float64",
+    "n_rows": 64,
+    "iters": 300,
+    "note": "CPU microbenchmark, not CUDA"
+  },
+  "out": {
+    "128": {
+      "dense_ms": 0.14840000949334353,
+      "fwht_ms": 0.7867999956943095,
+      "speedup": 0.18861211274205505,
+      "flops_dense": 2097152,
+      "flops_fwht": 253952,
+      "flop_ratio": 8.258064516129032,
+      "n_rows": 64,
+      "iters": 300
+    },
+    "256": {
+      "dense_ms": 0.1977500069187954,
+      "fwht_ms": 1.3035500014666468,
+      "speedup": 0.1517011289910655,
+      "flops_dense": 8388608,
+      "flops_fwht": 573440,
+      "flop_ratio": 14.628571428571428,
+      "n_rows": 64,
+      "iters": 300
+    },
+    "512": {
+      "dense_ms": 0.5037499940954149,
+      "fwht_ms": 3.366050004842691,
+      "speedup": 0.14965612316236435,
+      "flops_dense": 33554432,
+      "flops_fwht": 1277952,
+      "flop_ratio": 26.256410256410255,
+      "n_rows": 64,
+      "iters": 300
+    },
+    "1024": {
+      "dense_ms": 4.968400011421181,
+      "fwht_ms": 17.251800003577955,
+      "speedup": 0.28799313755032835,
+      "flops_dense": 134217728,
+      "flops_fwht": 2818048,
+      "flop_ratio": 47.627906976744185,
+      "n_rows": 64,
+      "iters": 300
+    },
+    "2048": {
+      "dense_ms": 15.207200005534105,
+      "fwht_ms": 35.796249998384155,
+      "speedup": 0.4248266230742203,
+      "flops_dense": 536870912,
+      "flops_fwht": 6160384,
+      "flop_ratio": 87.14893617021276,
+      "n_rows": 64,
+      "iters": 300
+    },
+    "4096": {
+      "dense_ms": 69.8409499891568,
+      "fwht_ms": 133.35270000970922,
+      "speedup": 0.523731052945098,
+      "flops_dense": 2147483648,
+      "flops_fwht": 13369344,
+      "flop_ratio": 160.62745098039215,
+      "n_rows": 64,
+      "iters": 300
+    }
+  }
+}

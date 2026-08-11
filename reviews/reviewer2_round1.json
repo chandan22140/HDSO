@@ -1,0 +1,50 @@
+{
+  "Summary": "HadamardQuant proposes replacing TurboQuant dense random rotation with a Randomized Hadamard Transform (RHT) to achieve O(d log d) computation and O(d) storage. The theoretical claim of (1+O(1/sqrt(d))) distortion ratio relies entirely on an unproven transfer-stability assumption. Experiments show <0.2% MSE gap vs TurboQuant, but no wall-clock speedup is demonstrated. The paper positions itself as the only method combining O(d log d) computation with near-optimal distortion guarantees, but QuaRot and QuIP# already use Hadamard transforms for LLM quantization.",
+  "Strengths": [
+    "Clean theoretical framework connecting Berry-Esseen bounds to quantization distortion",
+    "Comprehensive ablation studies covering rotation depth, input preconditioning, non-power-of-2 handling, seed variance",
+    "Honest about limitations: transfer-stability assumption unproven, no CUDA benchmarks, no downstream tasks"
+  ],
+  "Weaknesses": [
+    "Core theoretical contribution rests on Assumption 1 (transfer stability) which is not proved. Without it, Theorem 1 gives no guarantee. This is a fundamental gap, not a minor limitation",
+    "Claim of novelty in Table 1 is misleading: QuaRot (Ashkboos et al.) uses RHT for LLM quantization with O(d log d) compute and O(d) storage. QuIP# (Tseng et al.) also uses Hadamard with lattice codebooks. The paper\"s \"only method\" claim ignores these",
+    "No wall-clock latency measurements. The paper admits Python FWHT is slower than BLAS matrix multiply. A theoretical speedup that doesn\"t materialize in practice is not a contribution",
+    "Main text Methods section is 3 lines (L129-132) pointing to appendix. This fails reproducibility standards",
+    "Learned rotation comparison (SpinQuant-style) only at one bit-width, only calibration vs test. No analysis of whether learned helps at low bit-widths where it matters most",
+    "KS test presented as validation but high p-values (>0.69) with n=100k only indicate test lacks power, not distributional equivalence",
+    "Dimension threshold d0 derived from unproven assumption constant C_b - no numeric values given, making Theorem 3 practically unusable",
+    "Inner product distortion only at d=256. No scaling analysis. QJL residual quantization not experimentally validated",
+    "Sign-spikes ablation shows D3 effect is \"tiny and sometimes inconsistent\" - the paper\"s own ablation undermines its key design choice",
+    "Memory savings table compares dense float32 matrix vs Hadamard signs. But TurboQuant can also store rotation as random seed (O(d) bits) - the comparison is unfair"
+  ],
+  "Originality": 2,
+  "Quality": 2,
+  "Clarity": 2,
+  "Significance": 2,
+  "Questions": [
+    "Why does Table 1 claim HadamardQuant is the \"only method\" with O(d log d) + near-optimal guarantees when QuaRot and QuIP# exist? QuaRot uses RHT for outlier suppression; QuIP# uses Hadamard with E8 lattice. Both have O(d log d) compute and O(d) storage",
+    "The transfer-stability assumption (Assumption 1) is the linchpin. Why is it stated as an assumption rather than a conjecture? What would it take to prove it?",
+    "TurboQuant stores dense rotation as a random seed (O(d) bits) and regenerates via QR. Why does Table 1 claim TurboQuant needs O(d^2) floats storage?",
+    "No CUDA benchmarks - the central claim of computational efficiency is unvalidated. When will this be done?",
+    "The sign-spikes ablation shows D3 doesn\"t consistently help. Why include it as default then?",
+    "For d=3072 (OpenAI), block-diagonal with block=64 gives 48 blocks. What is the MSE vs zero-padding to 4096? The paper says block-diagonal is recommended but doesn\"t show the comparison at this scale",
+    "Learned rotation: SpinQuant optimizes on calibration data. Why only compare at one bit-width? At b=1, learned might help more",
+    "The paper says \"downstream tasks remain future work.\" For a quantization paper targeting LLM inference, this is a major omission"
+  ],
+  "Limitations": [
+    "Transfer-stability assumption unproven - theoretical guarantees conditional only",
+    "No wall-clock speedup demonstrated",
+    "No downstream task evaluation (KV cache compression, ANNS)",
+    "Novelty claim in Table 1 ignores prior Hadamard-based quantization work",
+    "Main text methods insufficient for reproducibility",
+    "Unfair storage comparison in Table 1 (TurboQuant can use seed-based storage)"
+  ],
+  "Ethical Concerns": false,
+  "Soundness": 2,
+  "Presentation": 2,
+  "Contribution": 2,
+  "Overall": 5,
+  "Confidence": 4,
+  "Decision": "Reject"
+}
+}

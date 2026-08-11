@@ -1,0 +1,104 @@
+{
+  "stages": [
+    {
+      "name": "initial_implementation",
+      "goals": [
+        "Implement Dense (Haar/QR) rotation and structured Hadamard rotation",
+        "Verify orthonormality and inverse correctness",
+        "Implement scalar quantization with a fixed Beta-optimized codebook",
+        "Sanity-check MSE numbers at b=1..4 for d in {64,128}"
+      ],
+      "max_iterations": 5,
+      "completion_criteria": "For each method, rotation+inverse has max reconstruction error < 1e-9 (float64) and MSE estimates are stable across seeds (std/mean < 1%)."
+    },
+    {
+      "name": "baseline_tuning",
+      "goals": [
+        "Reproduce Dense (TurboQuant-style) MSE and IP baselines across d and b",
+        "Select Monte Carlo sample sizes so that error bars are < 0.1% relative",
+        "Measure runtime for Dense vs Hadamard using the same hardware"
+      ],
+      "max_iterations": 8,
+      "completion_criteria": "Dense baselines are reproducible across 3 runs; confidence intervals overlap across runs for each (d,b)."
+    },
+    {
+      "name": "creative_research",
+      "goals": [
+        "Worst-case input stress tests to validate need for input sign preconditioning (D3)",
+        "Empirically validate the codebook transfer-stability assumption used by the theory",
+        "Evaluate non-power-of-2 handling: zero-padding vs block-diagonal vs hybrid"
+      ],
+      "max_iterations": 10,
+      "completion_criteria": "Clear qualitative separation: (i) with D3 passes stress tests, (ii) without D3 exhibits measurable coordinate-law/MSE pathologies on structured x; transfer gap is small and decreases with d."
+    },
+    {
+      "name": "ablation_studies",
+      "goals": [
+        "Rotation depth ablation: D H vs D1 H D2 H vs D1 H D2 H D3 vs D1 H D2 H D3 H",
+        "Codebook ablation: Beta codebook vs empirical Lloyd-Max codebook for the observed coordinate law",
+        "Dependence ablation: measure residual cross-covariances and higher-order dependence proxies",
+        "Block size sweep for block-diagonal Hadamard"
+      ],
+      "max_iterations": 12,
+      "completion_criteria": "All planned ablations completed with >= 5 seeds; plots/tables produced for paper insertion."
+    }
+  ],
+  "baselines": [
+    "Dense-Haar rotation (QR) + Beta codebook (reference)",
+    "HadamardQuant default: D1 H D2 H D3 + Beta codebook",
+    "Hadamard w/o input preconditioning: D1 H D2 H (negative control)",
+    "Single-layer RHT: D H",
+    "Triple-layer variant: D1 H D2 H D3 H",
+    "Learned rotation (SpinQuant-style), if calibration data is available"
+  ],
+  "datasets": [
+    "Synthetic: random x ~ Unif(S^{d-1})",
+    "Synthetic worst-case family: x in {e1, k-sparse, Hadamard column/row-aligned, sign vector with few large entries}",
+    "Optional real vectors: LLM activation slices / embedding vectors (if available)",
+    "Optional downstream: nearest-neighbor recall@k on an embedding dataset; needle-in-a-haystack KV-cache task"
+  ],
+  "metrics": [
+    "MSE distortion D_mse",
+    "Relative gap (D_mse^H - D_mse^R)/D_mse^R",
+    "Inner-product bias and IP MSE (for prod variant)",
+    "Coordinate-law fit: KS statistic vs spherical Beta((d-1)/2,(d-1)/2) and vs N(0,1) after sqrt(d) scaling",
+    "Second-order decorrelation: max_{i!=j} |Cov(y_i,y_j)| and max_{i!=j} |Corr(y_i,y_j)|",
+    "Residual dependence: max_{i!=j} |Cov(r_i,r_j)| for r = y-\u007ey and Cov(r_i^2,r_j^2)",
+    "Runtime (CPU/GPU), throughput, and memory footprint"
+  ],
+  "ablation_components": [
+    "Input sign preconditioning (presence/absence of D3)",
+    "Number of Hadamard layers",
+    "Placement of sign layers (left/output vs right/input)",
+    "Codebook source (Beta vs empirical vs Gaussian-approx codebook)",
+    "Block-diagonal block size in {32,64,128,256}",
+    "Padding ratio d'/d for non-power-of-2 d",
+    "Seed sensitivity (20 seeds)",
+    "Input class (random vs structured/worst-case)"
+  ],
+  "hyperparameter_grid": {
+    "d": [32, 64, 96, 128, 192, 256, 512, 1024, 3072],
+    "b": [1, 2, 3, 4],
+    "n_vectors": [20000, 100000],
+    "n_seeds": [5, 20],
+    "k_sparse": [1, 2, 4, 8, 16]
+  },
+  "num_seeds": 5,
+  "run_logging": {
+    "notes_file": "notes.txt",
+    "required_fields": [
+      "git_hash_or_snapshot",
+      "method",
+      "rotation_variant",
+      "d",
+      "b",
+      "n_vectors",
+      "seed",
+      "mse",
+      "relative_gap",
+      "ks_beta",
+      "ks_normal_scaled",
+      "runtime_ms"
+    ]
+  }
+}

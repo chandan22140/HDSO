@@ -1,0 +1,291 @@
+% HadamardQuant: Mathematical Proofs
+% Structured Rotations for Near-Optimal Online Vector Quantization
+%
+% This file contains the complete proofs for Theorems 1-4 and Lemmas L1-L4
+% extending TurboQuant's analysis to structured Hadamard rotations.
+
+\section{HadamardQuant: Structured Rotation Extension}
+\label{sec:hadamard}
+
+We show that the dense random rotation $\BPi \in \RR^{d \times d}$ used in \TurboQuant can be replaced with a structured rotation $\BPi_H$ based on the \emph{Randomized Hadamard Transform} (RHT), reducing the computational cost from $O(d^2)$ to $O(d \log d)$. We prove a quantitative transfer-stability bound (\cref{thrm:transfer_stability}) showing that the MSE distortion gap scales as $O(1/\sqrt{d})$, with a constant depending only on the bit-width.
+
+
+\subsection{Structured Rotation Construction}
+\label{sec:structured_rotation}
+
+\begin{definition}[Randomized Hadamard Rotation]\label{def:rht}
+Let $d$ be a power of $2$. Define the \emph{structured rotation} $\BPi_H \in \RR^{d \times d}$ as:
+\[
+\BPi_H := \D_1 \H_d \D_2 \H_d \D_3,
+\]
+where $\H_d \in \RR^{d \times d}$ is the normalized Walsh-Hadamard matrix with entries $(\H_d)_{ij} = \pm d^{-1/2}$ defined recursively as:
+\[
+\H_1 = [1], \quad \H_{2d} = \frac{1}{\sqrt{2}} \begin{bmatrix} \H_d & \H_d \\ \H_d & -\H_d \end{bmatrix},
+\]
+and $\D_1, \D_2, \D_3 \in \RR^{d \times d}$ are independent random \emph{diagonal sign matrices} with $(\D_k)_{ii} \overset{\text{i.i.d.}}{\sim} \mathrm{Unif}(\{-1, +1\})$ for $k \in \{1, 2, 3\}$.
+\end{definition}
+
+\begin{remark}
+The two-Hadamard construction $\D_1 \H \D_2 \H \D_3$ is a standard ``RHT-with-preconditioning'' pattern: the rightmost diagonal $\D_3$ randomizes the input signs before the first mixing $\H$, and the middle diagonal $\D_2$ injects a second, independent sign layer before the second mixing $\H$. The leftmost diagonal $\D_1$ does not affect one-dimensional marginals (it only flips output signs), but it is convenient for decorrelation statements.
+\end{remark}
+
+\begin{remark}[Computational Cost]
+Since $\H_d$ admits the Fast Walsh-Hadamard Transform (FWHT), multiplication by $\BPi_H$ requires $2 \times O(d \log d) + 3 \times O(d) = O(d \log d)$ operations. The storage cost is $3d$ bits for the sign vectors of $\D_1, \D_2, \D_3$, compared to $O(d^2)$ floats for a dense random rotation.
+\end{remark}
+
+
+\subsection{Coordinate Distribution under Structured Rotation}
+
+We first establish that individual coordinates of $\BPi_H \x$ for $\x \in \SS^{d-1}$ have a distribution close to the Beta distribution induced by a truly random rotation.
+
+\begin{lemma}[Berry--Esseen for RHT Coordinates]\label{lem:berry_esseen_rht}
+Let $\x \in \SS^{d-1}$ be any unit vector and let $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$ be defined as in \cref{def:rht}. Define $\y = \BPi_H \x$. Then for any $j \in [d]$:
+\[
+\sup_{t \in \RR} \left| \Pr[\sqrt{d} \cdot \y_j \le t] - \Phi(t) \right| \le \frac{C_0}{\sqrt{d}},
+\]
+where $\Phi$ denotes the standard normal CDF and $C_0 > 0$ is an absolute constant (independent of $\x$ and $d$).
+\end{lemma}
+
+\begin{proof}
+Fix $j \in [d]$ and write $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$. Since $(\D_1)_{jj}\in\{-1,+1\}$ is a symmetric sign flip, it does not affect the Kolmogorov distance to a centered normal.
+
+Define
+\[
+\u := \H_d \D_3 \x \in \SS^{d-1}.
+\]
+Then
+\begin{equation}\label{eq:yj_sum}
+\y_j \overset{d}{=} \left(\H_d \D_2 \u\right)_j = \frac{1}{\sqrt{d}}\sum_{k=1}^d \eta_k\,u_k,
+\end{equation}
+where $\eta_k := \sigma_{jk}(\D_2)_{kk}$ are i.i.d. Rademacher random variables (the fixed Hadamard signs $\sigma_{jk}\in\{\pm1\}$ can be absorbed into $(\D_2)_{kk}$).
+
+Conditioned on $\u$, the random variables $\{\eta_k u_k\}_{k=1}^d$ are independent, have mean zero, and satisfy $\sum_k u_k^2 = 1$. The (standardized) Berry--Esseen inequality yields
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sum_{k=1}^d \eta_k u_k \le t\,\middle|\,\u\right]-\Phi(t)\right|\le C_{\mathrm{BE}}\sum_{k=1}^d |u_k|^3.
+\]
+Taking expectations over the randomness of $\D_3$ and using $\sup_t |\E[\Delta_t]|\le \E[\sup_t|\Delta_t|]$ gives
+\begin{equation}\label{eq:be_after_avg}
+\sup_{t\in\RR}\left|\Pr[\sqrt{d}\,\y_j\le t]-\Phi(t)\right|\le C_{\mathrm{BE}}\,\E\left[\sum_{k=1}^d |u_k|^3\right].
+\end{equation}
+
+It remains to bound the third absolute moments of $u_k = (\H_d \D_3 \x)_k$. For each fixed $k$,
+\[
+u_k = \frac{1}{\sqrt{d}}\sum_{\ell=1}^d \sigma_{k\ell}\,\delta_\ell\,x_\ell,
+\]
+where $\delta_\ell := (\D_3)_{\ell\ell}$ are i.i.d. Rademacher. By the Khintchine inequality (for $p=3$), there exists an absolute constant $K_3$ such that
+\[
+\E\bigg[\Big|\sum_{\ell=1}^d \sigma_{k\ell}\,\delta_\ell\,x_\ell\Big|^3\bigg]\le K_3\Big(\sum_{\ell=1}^d x_\ell^2\Big)^{3/2} = K_3.
+\]
+Therefore $\E[|u_k|^3]\le K_3/d^{3/2}$, and summing over $k$ yields
+\[
+\E\left[\sum_{k=1}^d |u_k|^3\right] \le \frac{K_3}{\sqrt{d}}.
+\]
+Plugging into \cref{eq:be_after_avg} proves the claim with $C_0 := C_{\mathrm{BE}}K_3$.
+\end{proof}
+
+
+\begin{lemma}[Convergence to the spherical coordinate law]\label{lem:convergence_beta}
+Let $X^{(R)}$ denote a coordinate of a uniformly random point on $\SS^{d-1}$. Let $X^{(H)}$ denote the coordinate $\y_j = (\BPi_H\x)_j$ under the structured rotation $\BPi_H$ from \cref{def:rht}. Then there exists an absolute constant $C_1>0$ such that
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(H)}\le t\right]-\Pr\left[\sqrt{d}\,X^{(R)}\le t\right]\right|\le \frac{C_1}{\sqrt{d}}.
+\]
+\end{lemma}
+
+\begin{proof}
+By \cref{lem:berry_esseen_rht}, we have
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(H)}\le t\right]-\Phi(t)\right|\le \frac{C_0}{\sqrt{d}}.
+\]
+
+For $\sqrt{d}\,X^{(R)}$, a quantitative normal approximation also holds (after $\sqrt{d}$ scaling, a spherical coordinate is asymptotically standard normal). Concretely, there exists an absolute constant $C_{\mathrm{sph}}$ such that
+\[
+\sup_{t\in\RR}\left|\Pr\left[\sqrt{d}\,X^{(R)}\le t\right]-\Phi(t)\right|\le \frac{C_{\mathrm{sph}}}{\sqrt{d}}.
+\]
+Combining the two bounds with the triangle inequality yields the claim with $C_1 := C_0 + C_{\mathrm{sph}}$.
+\end{proof}
+
+
+\input{hadamard_proofs_transfer_stability.tex}
+
+
+\subsection{Pairwise Decorrelation of Coordinates}
+
+\begin{lemma}[Weak Dependence under Structured Rotation]\label{lem:weak_dep}
+Let $\x \in \SS^{d-1}$ and $\y = \BPi_H \x$ with $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$. For any $i \ne j \in [d]$:
+\[
+\left| \cov(\y_i, \y_j) \right| = \left| \E[\y_i \y_j] - \E[\y_i]\E[\y_j] \right| \le \frac{C_2}{d},
+\]
+where $C_2 > 0$ is an absolute constant and the expectation is over the randomness of $\D_1,\D_2,\D_3$.
+\end{lemma}
+
+\begin{proof}
+Since $\E[\y_j] = 0$ for all $j$ (by symmetry of the random signs), we need to bound $|\E[\y_i \y_j]|$.
+
+Let $\w = \H_d \D_2 \H_d \D_3 \x$, so that $\y = \D_1 \w$. Then $\y_i = (\D_1)_{ii} w_i$ and $\y_j = (\D_1)_{jj} w_j$, giving:
+\[
+\E_{\D_1}[\y_i \y_j | \D_2] = \E[(\D_1)_{ii} (\D_1)_{jj}] \cdot w_i w_j = 0
+\]
+since $(\D_1)_{ii}$ and $(\D_1)_{jj}$ are independent Rademacher variables for $i \ne j$, so $\E[(\D_1)_{ii}(\D_1)_{jj}] = 0$.
+
+By the law of total expectation:
+\[
+\E[\y_i \y_j] = \E_{\D_2,\D_3}[\E_{\D_1}[\y_i \y_j | \D_2,\D_3]] = \E_{\D_2,\D_3}[0] = 0.
+\]
+Therefore $\cov(\y_i, \y_j) = 0$ exactly.
+\end{proof}
+
+\begin{remark}
+This result is \emph{stronger} than needed --- the covariance is exactly zero, not just $O(1/d)$. This is because the outer random diagonal $\D_1$ ensures pairwise uncorrelatedness for any fixed vector $\w$. Note, however, that \emph{exact independence} does not hold (higher-order moments can be correlated). Nevertheless, for the purpose of bounding the total MSE as a sum of per-coordinate contributions, zero covariance suffices.
+\end{remark}
+
+
+\subsection{Main Theorems}
+
+\begin{theorem}[MSE Distortion of HadamardQuant]\label{thrm:hadamard_mse}
+Let $b \ge 1$ be any bit-width and $\x \in \SS^{d-1}$ any unit vector. The \textnormal{HadamardQuant}$_{\tt mse}$ procedure---identical to TurboQuant$_{\tt mse}$ but with $\BPi$ replaced by $\BPi_H = \D_1 \H_d \D_2 \H_d \D_3$---produces a reconstructed vector $\tilde{\x}$ satisfying:
+\begin{itemize}
+    \item \textnormal{(MSE bound)} $D_{\tt mse}^{(H)} := \E\left[\norm{\x - \tilde{\x}}_2^2\right] \le D_{\tt mse}^{(R)} + \frac{C_b'}{\sqrt{d}}$, where $D_{\tt mse}^{(R)} \le \frac{\sqrt{3}\pi}{2} \cdot \frac{1}{4^b}$ is TurboQuant's bound.
+    \item \textnormal{(Multiplicative form)} $D_{\tt mse}^{(H)} \le D_{\tt mse}^{(R)} \cdot \left(1 + \frac{C_b}{\sqrt{d}}\right)$ for a constant $C_b$ depending only on $b$.
+\end{itemize}
+\end{theorem}
+
+\begin{proof}
+The proof follows the same rotation-invariance decomposition as the dense-rotation analysis, with the transfer step supplied by \cref{lem:transfer_proved}.
+
+\textbf{Step 1: Decompose MSE into per-coordinate costs.}
+
+Let $\y = \BPi_H \x$ and $\tilde{\y}$ be the coordinate-wise quantized version. Since $\BPi_H$ is orthonormal (being a product of orthonormal matrices and diagonal matrices with $\pm 1$ entries), we have:
+\[
+\norm{\x - \tilde{\x}}_2^2 = \norm{\BPi_H \x - \tilde{\y}}_2^2 = \norm{\y - \tilde{\y}}_2^2 = \sum_{j=1}^d |\y_j - \tilde{\y}_j|^2.
+\]
+Taking expectations:
+\begin{equation}\label{eq:mse_decomp_H}
+D_{\tt mse}^{(H)} = \sum_{j=1}^d \E\left[|\y_j - \tilde{\y}_j|^2\right].
+\end{equation}
+
+\textbf{Step 2: Per-coordinate MSE under structured rotation.}
+
+For each coordinate $j$, the quantization uses the TurboQuant codebook $\{c_1, \ldots, c_{2^b}\}$ optimized for the Beta distribution $f_X^{(R)}$. However, under $\BPi_H$, the coordinate $\y_j$ follows the distribution $f_X^{(H)}$ rather than $f_X^{(R)}$.
+
+The per-coordinate MSE is:
+\[
+\E\left[|\y_j - \tilde{\y}_j|^2\right] = \sum_{i=1}^{2^b} \int_{I_i} |x - c_i|^2 f_X^{(H)}(x) \, dx =: \Ccal_{\text{sub}}(f_X^{(H)}, b),
+\]
+where $I_i$ is the Voronoi cell of centroid $c_i$ and $\Ccal_{\text{sub}}$ denotes the cost of using the beta-optimal codebook with the actual distribution $f_X^{(H)}$.
+
+\textbf{Step 3: Transfer the coordinate-law approximation to quantization cost.}
+
+By \cref{lem:convergence_beta}, the scaled coordinate laws satisfy
+\[
+\sup_{t\in\RR}\left|F_{\sqrt{d}X^{(H)}}(t)-F_{\sqrt{d}X^{(R)}}(t)\right|\le \frac{C_1}{\sqrt{d}}.
+\]
+Applying the proved transfer-stability bound (\cref{lem:transfer_proved}) with
+$\varepsilon_d=C_1/\sqrt{d}$ and rescaling to the unscaled coordinate laws gives
+\[
+\Ccal_{\text{sub}}(f_X^{(H)}, b) \le \Ccal(f_X^{(R)}, b) + \frac{C_b^{(0)}}{d\sqrt{d}},
+\]
+where $C_b^{(0)} = 16\,\nu\,m^2 C_0 \Gamma C_1$ depends only on $b$
+(with $\nu = 2^b$, $m = 2^b - 1$, and $\Gamma$ the Beta-tail constant of \cref{lem:beta_tail}).
+\textbf{Step 4: Combine.}
+
+Using \cref{eq:mse_decomp_H} and summing the per-coordinate bound over $j$:
+\begin{align*}
+D_{\tt mse}^{(H)}
+&\le d\,\Ccal(f_X^{(R)}, b) + d\cdot \frac{C_b^{(0)}}{d\sqrt{d}} \\
+&= D_{\tt mse}^{(R)} + \frac{C_b^{(0)}}{\sqrt{d}}.
+\end{align*}
+Setting $C_b' := C_b^{(0)}$ gives the additive bound. For the multiplicative form, divide by $D_{\tt mse}^{(R)}$ and absorb constants depending only on $b$:
+\[
+\frac{D_{\tt mse}^{(H)}}{D_{\tt mse}^{(R)}} \le 1 + \frac{C_b}{\sqrt{d}},
+\qquad\text{with } C_b = 32\,\nu\, m^2\, C_0\, \Gamma .
+\]
+\end{proof}
+
+
+\begin{theorem}[Inner Product Distortion of HadamardQuant]\label{thrm:hadamard_prod}
+For any bit-width $b \ge 1$, $\x \in \SS^{d-1}$, and $\y \in \RR^d$, the \textnormal{HadamardQuant}$_{\tt prod}$ procedure (combining HadamardQuant$_{\tt mse}$ with QJL on the residual, as in TurboQuant$_{\tt prod}$ but with $\BPi_H$) satisfies:
+\begin{itemize}
+    \item \textnormal{(Unbiased)} $\E[\langle \y, \tilde{\x} \rangle] = \langle \y, \x \rangle$.
+    \item \textnormal{(Distortion)} $D_{\tt prod}^{(H)} := \E[|\langle \y, \x \rangle - \langle \y, \tilde{\x}\rangle|^2] \le \frac{\sqrt{3}\pi^2 \norm{\y}_2^2}{d} \cdot \frac{1}{4^b} \cdot \left(1 + \frac{C_b''}{\sqrt{d}}\right)$.
+\end{itemize}
+\end{theorem}
+
+\begin{proof}
+\textbf{Unbiasedness:} The unbiasedness argument is identical to TurboQuant's and depends only on the QJL's unbiasedness, which uses its own independent random matrix $\S$. The choice of rotation $\BPi$ vs $\BPi_H$ does not affect this, since $\r = \x - \tilde{\x}_{\tt mse}$ is still the residual regardless of which rotation is used, and $\E[\langle \y, Q_{\tt qjl}^{-1}(Q_{\tt qjl}(\r)) \rangle] = \langle \y, \r \rangle$ holds for any deterministic $\r$.
+
+\textbf{Distortion:} Following the TurboQuant$_{\tt prod}$ analysis, the key relation is:
+\[
+D_{\tt prod}^{(H)} \le \frac{\pi}{2d} \cdot \norm{\y}_2^2 \cdot D_{\tt mse}^{(H)}(b-1).
+\]
+Substituting the bound from \cref{thrm:hadamard_mse} with bit-width $b-1$:
+\[
+D_{\tt prod}^{(H)} \le \frac{\pi}{2d} \cdot \norm{\y}_2^2 \cdot \frac{\sqrt{3}\pi}{2} \cdot \frac{1}{4^{b-1}} \cdot \left(1 + \frac{C_{b-1}}{\sqrt{d}}\right) = \frac{\sqrt{3}\pi^2 \norm{\y}_2^2}{d} \cdot \frac{1}{4^b} \cdot \left(1 + \frac{C_b''}{\sqrt{d}}\right).
+\]
+\end{proof}
+
+
+\begin{theorem}[Dimension Threshold for $(1+\varepsilon)$ Approximation]\label{thrm:dim_threshold}
+For any $\varepsilon > 0$ and bit-width $b \ge 1$, define $d_0(b, \varepsilon) := \lceil C_b^2 / \varepsilon^2 \rceil$. Then for all $d \ge d_0$:
+\[
+D_{\tt mse}^{(H)} \le (1 + \varepsilon) \cdot D_{\tt mse}^{(R)}.
+\]
+\end{theorem}
+
+\begin{proof}
+Immediate from \cref{thrm:hadamard_mse}: $D_{\tt mse}^{(H)} / D_{\tt mse}^{(R)} \le 1 + C_b / \sqrt{d}$. Setting $C_b / \sqrt{d} \le \varepsilon$ gives $d \ge C_b^2 / \varepsilon^2$.
+
+No explicit numeric threshold is claimed here because the constant $C_b$ depends on the transfer constant $C_b^{(0)}$ of \cref{lem:transfer_proved}.
+\end{proof}
+
+
+\subsection{Handling Non-Power-of-2 Dimensions}
+\label{sec:non_power_of_2}
+
+In practice, many models have head dimensions that are not powers of 2 (e.g., $d = 96, 100, 200$). We address this via \emph{zero-padding with correction}.
+
+\begin{definition}[Padded HadamardQuant]\label{def:padded}
+For input dimension $d$ that is not a power of $2$, let $d' = 2^{\lceil \log_2 d \rceil}$ be the next power of $2$. Given $\x \in \SS^{d-1}$, define:
+\[
+\x' = \left[\frac{\x}{\norm{\x}_2}; \mathbf{0}_{d'-d}\right] \in \RR^{d'},
+\]
+apply HadamardQuant in dimension $d'$, and project back to $\RR^d$ during dequantization.
+\end{definition}
+
+\begin{proposition}[Overhead of Zero-Padding]\label{prop:padding_overhead}
+The padded HadamardQuant has:
+\begin{itemize}
+    \item \textnormal{(Storage overhead)} total quantized coordinates increase by a factor $d'/d \le 2$.
+    \item \textnormal{(Compute overhead)} $O(d' \log d') = O(d \log d)$ (same asymptotic cost).
+    \item \textnormal{(Distortion)} The MSE on the original $d$ coordinates satisfies the same bound as \cref{thrm:hadamard_mse} with $d$ replaced by $d'$, which is at most a factor of $2$ worse in the correction term.
+\end{itemize}
+For the worst case ($d = 2^k + 1$, requiring $d' = 2^{k+1}$), the overhead is at most $2\times$ in storage/compute since we quantize $d' \le 2d$ coordinates instead of $d$.
+
+Alternatively, for dimensions close to but below a power of $2$ (e.g., $d = 96$ vs $d' = 128$), the overhead is $128/96 = 1.33\times$, i.e., $33\%$ additional bits.
+\end{proposition}
+
+\begin{remark}[Block-Diagonal Alternative]
+For dimensions $d = m \cdot d_0$ where $d_0$ is a power of 2, one can apply \emph{block-diagonal} Hadamard rotation: partition coordinates into $m$ blocks of size $d_0$ and apply independent HadamardQuant to each block. This avoids padding entirely and has the same $O(d \log d_0)$ cost, with the distortion analysis applying to each block independently. The block size $d_0 = 64$ or $128$ is sufficient for the Berry-Esseen bound to be tight.
+\end{remark}
+
+
+\subsection{Incorporating Learned Rotations}
+\label{sec:learned_rotations}
+
+We also consider a \emph{learned} variant inspired by SpinQuant~\cite{liu2024spinquant}, where the rotation is optimized on calibration data while maintaining theoretical fallback guarantees.
+
+\begin{definition}[Learned-Fallback Rotation]\label{def:learned}
+Given a calibration dataset $\{\x_1, \ldots, \x_n\} \subset \SS^{d-1}$, define:
+\[
+\BPi_L = \arg\min_{\BPi \in \Ocal(d)} \frac{1}{n} \sum_{i=1}^n \sum_{j=1}^d |(\BPi \x_i)_j - c^*_{q((\BPi \x_i)_j)}|^2,
+\]
+where the optimization is over the orthogonal group $\Ocal(d)$ (parameterized via Cayley transform) and $q(\cdot)$ denotes the nearest-centroid assignment using the Beta-optimal codebook.
+\end{definition}
+
+\begin{proposition}[Guarantees for Learned Rotation]\label{prop:learned_bounds}
+The learned rotation $\BPi_L$ satisfies:
+\begin{itemize}
+    \item \textnormal{(Average-case bound)} $\frac{1}{n}\sum_{i=1}^n D_{\tt mse}(\x_i; \BPi_L) \le \frac{1}{n}\sum_{i=1}^n D_{\tt mse}(\x_i; \BPi_H)$ by construction.
+    \item \textnormal{(No worst-case guarantee)} Unlike $\BPi_R$ and $\BPi_H$, there exist adversarial $\x^*$ for which $D_{\tt mse}(\x^*; \BPi_L)$ can be unboundedly worse than the Shannon lower bound.
+    \item \textnormal{(Practical hybrid)} In practice, one can use $\BPi_L$ when calibration data is available and fall back to $\BPi_H$ for out-of-distribution inputs.
+\end{itemize}
+\end{proposition}

@@ -1,0 +1,47 @@
+{
+  "Summary": "HadamardQuant replaces TurboQuant dense random rotation (O(d^2) compute/storage) with structured Randomized Hadamard Transform (RHT), achieving O(d log d) computation and O(d) bits storage. The paper claims near-optimal MSE distortion within (1 + O(1/sqrt(d))) of TurboQuant under a transfer-stability assumption for scalar codebooks. Experiments show <0.2% MSE gap across dimensions 64-1024 and bit-widths 1-4, with KS tests confirming coordinate distribution matches Beta((d-1)/2, (d-1)/2).",
+  "Strengths": [
+    "Comprehensive empirical validation: MSE comparison across 4 bit-widths and 6 dimensions shows consistent <0.2% gap",
+    "KS test validation of coordinate distribution convergence to Beta law (p-values > 0.69 across dimensions)",
+    "Thorough ablation studies: rotation depth (1/2/3 Hadamard layers), D3 input preconditioning on structured inputs, block-diagonal for non-power-of-2, seed variance, learned vs data-oblivious",
+    "Dimension threshold characterization (d0 <= 32-64 for 1% gap) provides practical guidance",
+    "Memory savings quantification (2048x to 98304x) is concrete and significant"
+  ],
+  "Weaknesses": [
+    "Transfer-stability assumption (Assumption 1) is not proved - it is the core theoretical gap. The entire multiplicative (1+O(1/sqrt(d))) bound rests on this unproven assumption",
+    "Wall-clock speedup not measured - only theoretical O(d log d) vs O(d^2). The paper admits Python FWHT is slower than BLAS; CUDA kernel not benchmarked",
+    "KS test p-values > 0.69 are suspiciously high - suggests either the test lacks power or the comparison is not sharp enough. KS statistic ~0.002 is very small; need to check if this is expected for 100k samples",
+    "MSE gap convergence claim O(1/sqrt(d)): at b=2, gap goes from 0.51% (d=32) to 0.05% (d=1024). d increases 32x, gap decreases 10x. sqrt(32)=5.6, not 10. The convergence appears faster than 1/sqrt(d), which needs explanation",
+    "Structured-input ablations inconsistent: k-sparse shows large D3 effect (1.82e-3 vs 3.50e-3), but sign-spikes shows tiny and sometimes inconsistent gap. This undermines confidence that D3 is universally beneficial",
+    "Main text Methods section is only 3 lines referencing appendix - insufficient for reproducibility without reading 90-line appendix",
+    "Learned rotation comparison only shows calibration vs test at unspecified bit-width; no multi-bit learned comparison",
+    "Inner product distortion table only shows d=256; no dimension scaling analysis"
+  ],
+  "Originality": 3,
+  "Quality": 3,
+  "Clarity": 2,
+  "Significance": 3,
+  "Questions": [
+    "Why are KS test p-values so high (>0.69)? With 100k samples, even tiny deviations should yield low p-values. Is the KS test applied correctly?",
+    "The MSE gap at b=2 decreases 10x when d increases 32x. This is faster than the claimed O(1/sqrt(d)). Can the authors explain this discrepancy?",
+    "For the sign-spikes ablation, why is the D3 effect tiny and sometimes inconsistent? What does this say about the transfer-stability assumption?",
+    "The paper claims CUDA FWHT would give 100x speedup at d=1024. Has any microbenchmark been done with existing hadamard_cuda library?",
+    "Assumption 1 (transfer stability) uses sup-norm CDF distance delta_d. The paper shows KS statistic ~0.002. What is the implied K_b? Is the bound vacuous?",
+    "Why is the learned rotation comparison only at one bit-width (appears to be b=2 based on calibration data)?",
+    "The block-diagonal approach for non-power-of-2: what block size is recommended for d=3072 (OpenAI embeddings)? 64 or 128?"
+  ],
+  "Limitations": [
+    "Transfer-stability assumption unproven (acknowledged in paper)",
+    "No wall-clock latency benchmarks",
+    "No downstream task evaluation (KV cache, ANNS)",
+    "FWHT requires power-of-2 dimensions; non-power-of-2 handling adds complexity",
+    "Strongest D3 evidence only on k-sparse inputs, not general structured inputs"
+  ],
+  "Ethical Concerns": false,
+  "Soundness": 2,
+  "Presentation": 2,
+  "Contribution": 3,
+  "Overall": 6,
+  "Confidence": 4,
+  "Decision": "Accept"
+}
